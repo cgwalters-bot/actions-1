@@ -7,8 +7,6 @@ const ALLOWED: &[&str] = &[
     "app-token/remint.mjs",
     "app-token/remint.test.mjs",
     "sandbox-share/share.cjs",
-    "secure-host/egress-probe.mjs",
-    "secure-host/read-probe.mjs",
     "tailscale/check.mjs",
     "tailscale/mint.mjs",
     "tailscale/setup.mjs",

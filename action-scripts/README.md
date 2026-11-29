@@ -72,5 +72,5 @@ Left to do, each a reviewed change here, in this order:
    actions, against the pinned release; then delete the replaced scripts
    and their entries in `tests/javascript.rs`.
 
-The secure-host probes (`secure-host/*-probe.mjs`) are CI-only and can
-move to Rust in CI, as sandbox-share's checker did, without a release.
+The secure-host probes are CI-only. Their workflow builds `secure-host-probe`
+from the lint crate; they do not need a release.

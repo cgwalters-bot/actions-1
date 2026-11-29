@@ -182,6 +182,7 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: just@1.58.0
+      - run: just secure-host-build-probe
       - run: just secure-host-root before
       - run: just secure-host-metadata before
       # A detached process of the runner's user holding a canary, bounded
@@ -189,7 +190,7 @@ jobs:
       - name: Another process's environment is readable before the action
         env:
           SECURE_HOST_READ_PROBE: not-a-secret
-        run: node secure-host/read-probe.mjs
+        run: just secure-host-read
       - uses: ./secure-host
         with:
           egress: write-policy
@@ -285,6 +286,7 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: just@1.58.0
+      - run: just secure-host-build-probe
       - uses: ./secure-host
         with:
           egress: write-policy
