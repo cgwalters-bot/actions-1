@@ -59,15 +59,19 @@ pub fn setup(path: &Path) -> Result<()> {
         .collect();
     let values = settings(&owners, &super::required("REPOSITORY_OWNER")?, &overrides)?;
     // Validate everything before opening the output file.
-    let mut output = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(super::required("GITHUB_OUTPUT")?)
-        .context("open GitHub output")?;
+    let mut output = github_output()?;
     for key in ["oauth-client-id", "tags", "proxy", "audience"] {
         writeln!(output, "{key}={}", values[key]).context("append GitHub output")?;
     }
     Ok(())
+}
+
+pub(crate) fn github_output() -> Result<fs::File> {
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(super::required("GITHUB_OUTPUT")?)
+        .context("open GitHub output")
 }
 
 pub(crate) struct Response {
@@ -224,6 +228,22 @@ pub fn check() -> Result<()> {
 pub(crate) mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn configured_organizations_supply_defaults() {
+        let owners = serde_json::from_str(include_str!("../../tailscale/tailnets.json")).unwrap();
+        for owner in ["bootc-dev", "cgwalters-forge-stage", "cgwalters-forge"] {
+            let values = settings(&owners, owner, &BTreeMap::new()).unwrap();
+            assert!(!values["oauth-client-id"].is_empty());
+            assert_eq!(
+                values["audience"],
+                format!("api.tailscale.com/{}", values["oauth-client-id"])
+            );
+            assert_eq!(values["tags"], "tag:bootc-dev-sandbox");
+            assert_eq!(values["proxy"], owners[owner]["proxy"].as_str().unwrap());
+            assert!(!values["proxy"].is_empty());
+        }
+    }
 
     #[test]
     fn settings_defaults_overrides_and_rejections() {

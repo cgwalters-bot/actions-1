@@ -5,7 +5,7 @@
 The Rust replacements for the Node scripts of
 [tailscale](../tailscale/README.md) and
 [sandbox-share](../sandbox-share/README.md): one binary with a subcommand
-for each (`tailscale-setup SETTINGS.json`, `tailscale-check`,
+for each (`tailscale-setup SETTINGS.json`, `resolve-proxy`, `tailscale-check`,
 `tailscale-mint`, `sandbox-share`, `sandbox-share-check`). The actions
 still run their scripts; CI builds and tests the binary
 (`just test-action-scripts`), and checks sandbox-share's result with it.
@@ -64,11 +64,9 @@ static.
 
 Left to do, each a reviewed change here, in this order:
 
-1. Port `tailscale/setup.mjs resolve-proxy`, with its opt-in behavior, so
-   that one release serves the whole tailscale action.
-2. Run the release workflow for the crate's version and add `release.yml`
+1. Run the release workflow for the crate's version and add `release.yml`
    with the asset's SHA-256.
-3. Switch tailscale's settings, mint and check steps and sandbox-share's
+2. Switch tailscale's settings, opt-in resolver, mint and check steps and sandbox-share's
    step to `install.sh` and the binary, keeping every input, output and
    `sudo` boundary as it is; run this repository's CI, which exercises both
    actions, against the pinned release; then delete the replaced scripts
