@@ -714,12 +714,13 @@ approval. Review dispatch therefore has a closed contract:
   the pass still owns command consumption, deduplication and pacing. The
   admitted automatic or command bounds file also governs policy/check;
   automatic bounds cannot override command-specific fork/output limits.
-- PRs must be open, not draft, based on the base repository's default
-  branch and still at `head`. Policy receives that expected head and checks
-  it again. The hosted sandbox gets no GitHub token or provider key; the
-  pinned runner fetches the exact head as data inside that sandbox, never
-  as a privileged checkout. Reviews are capped at 150 inference requests,
-  500 AIC and 75 minutes through policy; the agent job retains its existing
+- PRs must be open, not draft (but see draft classifier reviews below),
+  based on the base repository's default branch and still at `head`.
+  Policy receives that expected head and checks it again. The hosted
+  sandbox gets no GitHub token or provider key; the pinned runner fetches
+  the exact head as data inside that sandbox, never as a privileged
+  checkout. Reviews are capped at 150 inference requests, 500 AIC and 75
+  minutes through policy; the agent job retains its existing
   outer timeout. Broker aggregate limits still apply.
 
 Publication remains off unless `AGENT_REAL_REVIEWS=true`. Only a successful
@@ -745,45 +746,34 @@ stale-head, cancellation, failed-check/noop and authorized/unauthorized
 command cases. Actions must be allowed to create/approve PRs. No ruleset,
 legacy removal or rollout is part of this change.
 
-### Draft classifier reviews: blocked on reusable helper wiring
+### Draft classifier reviews
 
-The review-only draft extension requested in actions#200 is **not available**.
-Ordinary dispatched and event reviews still reject drafts; no opt-in or
-`agent-board-review-result-v1` writer job is exposed. The concrete threat is
-laundering arbitrary agent prose (or an ordinary implementation run) into a
-verified quick classification by attaching a trusted writer job name. An
-ordinary checked APPROVE is not a checked draft-classifier result.
+A review run can also classify a draft for agent-board's pass, following
+agentic-job's
+[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/review.md#draft-classifier-reviews).
+The threat is laundering agent prose, an ordinary review or an implementation
+run into a checked quick classification by attaching the trusted writer job
+name, so this is off unless the caller passes `review-draft-classifier: true`.
+Write it as a literal in a base-owned caller workflow used only for
+classification, never from a dispatch input: with it the target job admits
+only a draft (ordinary reviews still refuse drafts), at the exact head, by the
+same admission as any dispatched review. It is refused for every other kind.
 
-The binary prerequisite landed in agentic-job#3067 and v0.6.12
-(`eecc8c434e67a7607264ab3f7d90c88b6d02042a`). The wrappers' current
-`d5452b346d13fb82849a73ef49f6f9238fb57f34` pin carries it, and the
-runner-only migration above is complete; neither an older pin nor the
-removed sandbox user is the remaining blocker. The pinned binary's
-[draft-classifier contract](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/review.md#draft-classifier-reviews)
-requires `REVIEW_DRAFT_CLASSIFIER=true` in policy dispatch, check's verdict
-step and submit, with `add_comment,noop` and `max-outputs: 1`.
+The wrapper forwards the setting to the pinned `policy.yml`, which admits the
+draft, keeps its pull request snapshot in the policy artifact and outputs
+`review-draft-classifier`; a classifier takes the caller's
+`workflow/review.md` without the shared task, as policy requires. Check gets
+policy's outputs unchanged and holds the one add_comment or noop to that
+snapshot. No job runs head code with a credential, and the mode grants no
+fix, ready, promotion or merge authority.
 
-The reusable workflows at that pin do not yet carry that setting or the
-snapshot between stages. Specifically,
-[`policy.yml`](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/.github/workflows/policy.yml)
-has no classifier input/environment on `Resolve a dispatched review` and
-does not upload its `$RUNNER_TEMP/dispatch-review.json` with the policy
-artifact.
-[`check.yml`](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/.github/workflows/check.yml)
-has no classifier setting and invokes `review verdict` without
-`--pull-request`. A wrapper environment cannot be passed through a reusable
-workflow call. Setting a repository variable alone therefore enables nothing.
-
-The precise prerequisite is upstream reusable-workflow plumbing for a trusted,
-off-by-default classifier setting, a policy-owned snapshot uploaded by ID,
-and check invoking the binary with that snapshot and setting. Then pin all
-helper calls and the agent sequence together to a compatible commit, before
-adding wrapper admission or the reserved writer name. Do not duplicate the
-policy/check workflows here or substitute a snapshot from the agent. Keep
-ordinary draft rejection, credential-free head fetching, no partial apply,
-cancellation/failed-check/noop guards and the base `GITHUB_TOKEN` writer.
-Submit must receive `BASE` and revalidate repository, PR, head, base and exact
-title/description. This mode grants no fix, ready, promotion or merge authority.
+Publication is not available: submit never runs for a classifier, and no
+workflow here takes the `agent-board-review-result-v1` name, so the checked
+result stays in check's artifact. Submit's pinned helper publishes a native
+`APPROVED` review, which a ruleset accepting Actions-bot approvals could count
+as a merge approval once the draft is marked ready at the same head, whatever
+the classification says. A writer for this mode must publish non-approving
+evidence or the rules must require an approval it cannot give.
 
 The exact consumer contract is [agent-board#680's docs/poll.md](https://github.com/cgwalters-forge/agent-board/blob/71fe8272e70ba8438e46ba43336eed862bf7cdc6/docs/poll.md#draft-review-result-contract).
 Only an actual approving review may produce `APPROVED` with `commit_id`, one
@@ -803,22 +793,13 @@ Categories are `docs`, `dependencies`, `ci`, `mechanical` or
 `narrow_fix_with_test`, not path-derived proof. The consumer still owns its
 deterministic file/line/path/CI vetoes and reservation/run provenance checks.
 
-After that workflow plumbing lands, update the wrapper's helper pins together,
-retain literal privileged dependency pins, and reserve the exact writer job
-name only for independently checked `kind=review` classifier output. Its
-publication must occur within that successful job's latest-attempt interval;
-a skipped, failed, cancelled or unchecked job cannot attest a result. Keep
-head code out of the writer context. Add offline helper fixtures for forged,
-duplicate, oversized and mismatched fields, title/description edits, closed/
-retargeted/moved PRs, explicit draft admission and exact writer provenance
-before exposing the opt-in. Local regressions currently cover rejection and
-the ordinary writer boundaries, not a functioning classifier.
-
-Caller migration is blocked too: do not enable draft intake or rename a
-general job to satisfy the consumer. The four caller children and tracker#1324
-remain separate and disabled until compatibility is proven. No caller
-configuration, permissions, credentials or live reviews change here; the
-wrapper does not yet expose the binary's classifier setting.
+Result fields themselves are checked by the pinned binary, whose fixtures
+cover forged, duplicate, oversized and mismatched fields; this repository's
+tests cover the opt-in, admission, wiring and that submit stays off. A writer
+in a reusable workflow also needs the consumer to accept GitHub's jobs API
+name for it, `CALLER-JOB / agent-board-review-result-v1`, rather than only the
+bare name agent-board's pass matches today. No caller enables the setting
+yet; do not rename a general job to satisfy the consumer.
 
 Runs may edit `.github/` here, so pull requests are reviewed by
 [this repository's caller](.github/workflows/review.yml) of the wrapper

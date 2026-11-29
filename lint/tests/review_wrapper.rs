@@ -1157,6 +1157,13 @@ fn ordinary_review_submit_fails_closed_and_never_enters_pat_apply() {
             assert!(!evaluate(condition, &changed), "{key}={value}");
         }
     }
+    // A draft classifier never publishes: its verdict would be a native
+    // approving review.
+    for (mode, want) in [(false, true), (true, false)] {
+        let mut changed = context.clone();
+        changed.insert("inputs.review-draft-classifier", Yaml::Boolean(mode));
+        assert_eq!(evaluate(condition, &changed), want, "{mode}");
+    }
     let mut changed = context.clone();
     changed.insert("cancelled", Yaml::Boolean(true));
     assert!(!evaluate(condition, &changed));
@@ -1272,8 +1279,8 @@ fn ordinary_review_privileged_dependencies_are_exclusive_literal_pins() {
     }
 }
 
-// Until policy/check/submit support the structured classifier contract, an
-// ordinary verdict writer must not impersonate the consumer's reserved job.
+// Until a draft classifier has a non-approving writer, an ordinary verdict
+// writer must not impersonate the consumer's reserved job.
 #[test]
 fn draft_classifier_writer_name_is_not_claimed_by_ordinary_workflows() {
     let reserved = "agent-board-review-result-v1";

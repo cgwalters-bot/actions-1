@@ -954,7 +954,10 @@ fn code_reviews_share_a_pinned_task() {
         (REVIEW, SHARED.to_string()),
         (
             AGENTIC_JOB,
-            format!("${{{{ inputs.kind == 'review' && '{SHARED}' || '' }}}}"),
+            // Policy refuses a shared task for a draft classifier.
+            format!(
+                "${{{{ inputs.kind == 'review' && !inputs.review-draft-classifier && '{SHARED}' || '' }}}}"
+            ),
         ),
     ] {
         let workflow = YamlLoader::load_from_str(&read(wrapper)).unwrap().remove(0);

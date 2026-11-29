@@ -122,6 +122,13 @@ on:
         description: "Triage only: use the allow file's output types for issues, and admit advisory triage of a pull request in repo"
         type: boolean
         default: false
+      # Stop agent prose or an ordinary review being passed off as a checked
+      # draft classification. Write it as a literal in a base-owned caller
+      # used only for classification, never from a dispatch input.
+      review-draft-classifier:
+        description: "Review only: review an exact-head draft, and only a draft, as agentic-job's checked draft classifier; its result is not published"
+        type: boolean
+        default: false
       # Deployment settings, for a caller that must differ; see the header.
       agent:
         description: "opencode, claude or vibe; empty: the variable AGENT, else opencode. fake is unsupported"
@@ -274,6 +281,7 @@ jobs:
           BASE: ${{ inputs.base }}
           RESEARCH_ARTIFACT_ONLY: ${{ inputs.research-artifact-only }}
           TRIAGE_OUTPUTS_FROM_ALLOW: ${{ inputs.triage-outputs-from-allow }}
+          REVIEW_DRAFT_CLASSIFIER: ${{ inputs.review-draft-classifier }}
           FIX_COMMENT: ${{ inputs.fix-comment }}
           EXPECTED_HEAD: ${{ inputs.head }}
           REVIEW_POOL: ${{ inputs.pool }}
@@ -338,6 +346,10 @@ jobs:
             if (triageOutputsFromAllow && profile !== 'triage') {
               throw new Error('triage-outputs-from-allow requires kind triage');
             }
+            const classifier = process.env.REVIEW_DRAFT_CLASSIFIER === 'true';
+            if (classifier && profile !== 'review') {
+              throw new Error('review-draft-classifier requires kind review');
+            }
             const fixComment = process.env.FIX_COMMENT === 'true';
             if (fixComment && profile !== 'fix') {
               throw new Error('fix-comment requires kind fix');
@@ -383,9 +395,11 @@ jobs:
                 throw new Error('Review pool config must be a base-owned relative TOML path');
               }
               const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(item) });
-              if (pull.number !== Number(item) || pull.state !== 'open' || pull.draft !== false ||
+              // The classifier reviews only drafts, an ordinary review never.
+              if (pull.number !== Number(item) || pull.state !== 'open' || pull.draft !== classifier ||
                   pull.base?.repo?.full_name !== repo || pull.base.ref !== caller.default_branch || pull.head?.sha !== head) {
-                throw new Error('Review PR is closed, draft, on the wrong base or has moved head');
+                throw new Error(classifier ? 'Draft classifier PR is closed, not a draft, on the wrong base or has moved head'
+                  : 'Review PR is closed, draft, on the wrong base or has moved head');
               }
               // Dispatch has no event admission upstream. Read only the fixed
               // base policy, never a path chosen by dispatch or a head file.
@@ -650,8 +664,12 @@ jobs:
       review: ${{ inputs.kind == 'review' }}
       review-item: ${{ inputs.kind == 'review' && inputs.item || '' }}
       review-head: ${{ inputs.kind == 'review' && inputs.head || '' }}
-      # Tracker's workflow/review.md at this commit, then the caller's.
-      review-shared-task: ${{ inputs.kind == 'review' && 'cgwalters-forge/tracker@b56f9b0bf873ef671411aed3a0ae94a9178b1a2d' || '' }}
+      # Policy admits the draft at review-head and keeps its snapshot, which
+      # check holds the result to; the target job refused it for any other kind.
+      review-draft-classifier: ${{ inputs.kind == 'review' && inputs.review-draft-classifier }}
+      # Tracker's workflow/review.md at this commit, then the caller's. A
+      # classifier takes the caller's alone, as policy requires.
+      review-shared-task: ${{ inputs.kind == 'review' && !inputs.review-draft-classifier && 'cgwalters-forge/tracker@b56f9b0bf873ef671411aed3a0ae94a9178b1a2d' || '' }}
       review-task: workflow/review.md
       # The pull request a fix pushes to: policy reads its branch and head.
       push-item: ${{ inputs.kind == 'fix' && inputs.item || '' }}
@@ -931,9 +949,12 @@ jobs:
       safe-outputs-artifact-digest: ${{ needs.agent.outputs.safe-outputs-artifact-digest }}
 
   submit:
+    # Never for a draft classifier: its verdict would publish a native
+    # approving review, which a merge rule could count. Its result stays in
+    # check's artifact until a non-approving writer exists.
     needs: [target, policy, agent, check]
     if: >-
-      ${{ !cancelled() && inputs.kind == 'review' && vars.AGENT_REAL_REVIEWS == 'true' &&
+      ${{ !cancelled() && inputs.kind == 'review' && !inputs.review-draft-classifier && vars.AGENT_REAL_REVIEWS == 'true' &&
           needs.policy.outputs.review-head != '' && needs.policy.outputs.binary-artifact-id != '' &&
           needs.agent.result == 'success' && needs.agent.outputs.exit == '0' &&
           needs.check.result == 'success' && needs.check.outputs.artifact-id != '' &&
