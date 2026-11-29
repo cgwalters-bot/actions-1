@@ -1,4 +1,5 @@
 mod mint;
+mod resolve;
 mod share;
 mod tailscale;
 
@@ -16,6 +17,7 @@ fn main() -> Result<()> {
             tailscale::setup(Path::new(settings))
         }
         [command] if command == "tailscale-check" => tailscale::check(),
+        [command] if command == "resolve-proxy" => resolve::run(),
         [command] if command == "tailscale-mint" => mint::run(),
         [command] if command == "sandbox-share" => share::run(),
         [command] if command == "sandbox-share-check" => share::check(),
@@ -25,7 +27,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "usage: action-scripts tailscale-setup SETTINGS.json | tailscale-check | tailscale-mint | sandbox-share | sandbox-share-check | --version"
+            "usage: action-scripts tailscale-setup SETTINGS.json | resolve-proxy | tailscale-check | tailscale-mint | sandbox-share | sandbox-share-check | --version"
         ),
     }
 }
