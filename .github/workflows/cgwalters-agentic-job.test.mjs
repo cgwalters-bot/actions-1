@@ -540,3 +540,37 @@ test('submission preflight rejects a moved head, closure, draft or changed base'
     { base: { ref: 'other', repo: { full_name: 'caller/repo' } } },
     { base: { ref: 'main', repo: { full_name: 'other/repo' } } }]) await assert.rejects(run({ ...original, ...delta }), /before publication/);
 });
+
+test('the draft classifier opt-in is default-off, base-owned and for review only', async () => {
+  assert.match(workflow, /\n {6}review-draft-classifier:\n {8}description: [^\n]*\n {8}type: boolean\n {8}default: false\n/);
+  assert.ok(job('target').includes('REVIEW_DRAFT_CLASSIFIER: ${{ inputs.review-draft-classifier }}'));
+  // The wrapper reads no variable or dispatch input for it; that a caller
+  // writes it as a literal is the caller's, as the README says.
+  assert.doesNotMatch(workflow, /vars\.REVIEW_DRAFT_CLASSIFIER|github\.event\.inputs|inputs\.pool[^\n]*classifier/);
+  for (const [profile, pull] of [['implement', false], ['triage', false], ['research', false], ['session', false], ['fix', true]]) {
+    await assert.rejects(target({ PROFILE: profile, REVIEW_DRAFT_CLASSIFIER: 'true' }, { pull, allowPolicyRead: false }),
+      /review-draft-classifier requires kind review/, profile);
+  }
+  // Off, a draft is refused as before; on, only a draft is admitted.
+  for (const value of [undefined, '', 'false', 'TRUE', '1']) {
+    await assert.rejects(review({ REVIEW_DRAFT_CLASSIFIER: value }, { pr: { draft: true }, allowPolicyRead: false }),
+      /Review PR is closed, draft/, String(value));
+  }
+  const outputs = await review({ REVIEW_DRAFT_CLASSIFIER: 'true' }, { pr: { draft: true } });
+  assert.equal(outputs.base, 'main');
+  for (const pr of [{ draft: false }, { draft: null }, { state: 'closed', draft: true }, { draft: true, number: 8 },
+    { draft: true, head: { sha: 'c'.repeat(40) } }, { draft: true, base: { ref: 'other', repo: { full_name: 'caller/repo' } } }]) {
+    await assert.rejects(review({ REVIEW_DRAFT_CLASSIFIER: 'true' }, { pr, allowPolicyRead: false }),
+      /Draft classifier PR is closed, not a draft/, JSON.stringify(pr));
+  }
+  // Admission is the ordinary review's.
+  await assert.rejects(review({ REVIEW_DRAFT_CLASSIFIER: 'true' }, { pr: { draft: true, author_association: 'CONTRIBUTOR' } }), /not admitted/);
+  // Policy gets the opt-in only for a review, and then no shared task.
+  assert.ok(job('policy').includes("review-draft-classifier: ${{ inputs.kind == 'review' && inputs.review-draft-classifier }}"));
+  assert.match(job('policy'), /review-shared-task: \$\{\{ inputs.kind == 'review' && !inputs.review-draft-classifier && 'cgwalters-forge\/tracker@[0-9a-f]{40}' \|\| '' \}\}/);
+  assert.match(job('policy'), /outputs: \$\{\{ inputs.kind == 'review' && 'add_comment,noop' \|\|/);
+  assert.match(job('policy'), /max-outputs: \$\{\{ inputs.kind == 'review' && '1' \|\| '3' \}\}/);
+  // Check gets policy's outputs unchanged.
+  assert.ok(job('check').includes('policy: ${{ toJSON(needs.policy.outputs) }}'));
+  assert.doesNotMatch(job('check'), /classifier/);
+});
