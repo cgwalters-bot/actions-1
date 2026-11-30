@@ -54,7 +54,7 @@ jobs:
           (github.event.pull_request.user.type == 'Bot' && startsWith(vars.REVIEW_BOT_IDS, '[') &&
             contains(fromJSON(vars.REVIEW_BOT_IDS || '[]'), github.event.pull_request.user.id)))) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/review')))
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     permissions:
       actions: read
       contents: read
@@ -344,11 +344,12 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     with:
       policy: ${{ toJSON(needs.policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.agent.outputs.safe-outputs-artifact-id }}
       safe-outputs-artifact-digest: ${{ needs.agent.outputs.safe-outputs-artifact-digest }}
+      agent-exit: ${{ needs.agent.outputs.exit }}
 
   submit:
     needs: [policy, agent, check]
@@ -392,7 +393,7 @@ jobs:
   apply:
     needs: [policy, agent, check, submit]
     if: ${{ !cancelled() && needs.policy.result == 'success' && needs.submit.outputs.review-url == '' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     secrets:
       SAFE_OUTPUTS_PAT: ${{ secrets.SAFE_OUTPUTS_PAT }}
     permissions:
@@ -476,7 +477,7 @@ jobs:
   prose-policy:
     needs: [policy, prose-config]
     if: ${{ needs.policy.outputs.admitted == 'true' && needs.prose-config.outputs.enabled == 'true' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     permissions:
       contents: read
       actions: read
@@ -529,7 +530,7 @@ jobs:
           BINARY: ${{ needs.prose-policy.outputs.binary-artifact-id }}
           POLICY: ${{ needs.prose-policy.outputs.policy-artifact-id }}
         run: |
-          [[ "$SOURCE_REPOSITORY" == cgwalters-forge/agentic-job && "$SOURCE_SHA" == d5452b346d13fb82849a73ef49f6f9238fb57f34 ]] || exit 1
+          [[ "$SOURCE_REPOSITORY" == cgwalters-forge/agentic-job && "$SOURCE_SHA" == 141f04f4837433dd13f99549fa74bcdf2b8d7254 ]] || exit 1
           [[ "$BINARY" =~ ^[1-9][0-9]*$ && "$POLICY" =~ ^[1-9][0-9]*$ ]] || exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -694,7 +695,7 @@ jobs:
   prose-check:
     needs: [prose-policy, prose-agent]
     if: ${{ !cancelled() && needs.prose-policy.result == 'success' && needs.prose-agent.outputs.safe-outputs-artifact-id != '' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     permissions:
       contents: read
       actions: read
@@ -703,6 +704,7 @@ jobs:
       policy: ${{ toJSON(needs.prose-policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.prose-agent.outputs.safe-outputs-artifact-id }}
       safe-outputs-artifact-digest: ${{ needs.prose-agent.outputs.safe-outputs-artifact-digest }}
+      agent-exit: ${{ needs.prose-agent.outputs.exit }}
 
   prose-bounds:
     needs: [prose-policy, prose-check]
@@ -740,7 +742,7 @@ jobs:
     concurrency:
       group: prose-publish-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: false
-    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18
+    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@141f04f4837433dd13f99549fa74bcdf2b8d7254 # v0.6.19
     permissions:
       contents: read
       issues: read

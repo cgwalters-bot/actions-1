@@ -741,6 +741,59 @@ fn both_wrappers_grant_check_exactly_what_its_jobs_ask_for() {
     }
 }
 
+// From v0.6.19 check.yml takes the agent job's `exit` as `agent-exit`, as
+// apply does: without it a run stopped at a limit cannot hand back its
+// replacement series for recovery. Every call, in every workflow, forwards
+// the exit of the job whose upload it checks, and that job exposes it.
+#[test]
+fn every_check_call_forwards_its_agent_jobs_exit() {
+    const CHECK: &str = "uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@";
+    const UPLOAD: &str = "safe-outputs-artifact-id: ${{ needs.";
+    let mut calls = 0;
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "yml") {
+            continue;
+        }
+        let file = format!(
+            ".github/workflows/{}",
+            path.file_name().unwrap().to_str().unwrap()
+        );
+        let text = read(&file);
+        let Some(jobs) = text.split("\njobs:\n").nth(1) else {
+            continue;
+        };
+        let jobs = format!("\n{jobs}");
+        for start in key_starts(&jobs, 2) {
+            let name = &jobs[start..jobs[start..].find(':').unwrap() + start];
+            let body = job(&jobs, name);
+            if !body.contains(CHECK) {
+                continue;
+            }
+            calls += 1;
+            let agent = captures(&body, UPLOAD)
+                .first()
+                .and_then(|rest| rest.split_once(".outputs."))
+                .unwrap_or_else(|| panic!("{file} {name}: no checked upload"))
+                .0;
+            let forwarded = format!("agent-exit: ${{{{ needs.{agent}.outputs.exit }}}}");
+            assert!(
+                body.contains(&line(6, &forwarded)),
+                "{file} {name}: missing {forwarded}"
+            );
+            let source = job(&jobs, agent);
+            let exposed = if source.contains("uses: ./.github/workflows/cgwalters-agent.yml") {
+                read(AGENT)
+                    .contains("\n      exit:\n        value: ${{ jobs.agent.outputs.exit }}\n")
+            } else {
+                source.contains(&line(6, "exit: ${{ steps.run.outputs.exit }}"))
+            };
+            assert!(exposed, "{file} {agent}: no exit output");
+        }
+    }
+    assert!(calls >= 4, "found only {calls} check.yml calls");
+}
+
 /// Each (scope, level) of every `permissions:` block at indent 4.
 fn grants(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
