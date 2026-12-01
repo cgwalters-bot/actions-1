@@ -50,16 +50,17 @@ does not resolve it and the configuration is the policy's, unchanged. A
 URL with userinfo, a `\` or a `%` in its authority is refused before the
 join.
 
-Binding an HTTP `.ts.net` name requires `inference.register = "github-oidc"`
-and no `inference.openai-url` or `inference.anthropic-url`. The pinned
-`agentic-job` rewrites only `inference.url`, so the workflow refuses these
-route overrides before joining or minting a tailnet key, even if they name
-the same broker. Remove the overrides to use the broker's default routes.
-If custom routes are required, configure the same trusted broker's tailnet
-IPv4 address in both `inference.url` and the route URLs, preserving the
-ports and paths. If a provider route uses a different port from
-`inference.url`, list both broker endpoints in `egress.direct`. The
-wrapper then uses those URLs unchanged.
+Binding an HTTP `.ts.net` name requires `inference.register = "github-oidc"`.
+The pinned `agentic-job` rewrites only `inference.url`, and refuses to when
+`inference.openai-url` or `inference.anthropic-url` is set. A route that
+names the broker by an `http` tailnet IPv4 address needs no rewriting: the
+join must resolve the name to every route's address, and the job-local
+copy then sets only `inference.url` to it (`config --string`), within
+the tailnet's 100.64.0.0/10. Any other route override is refused before
+joining or minting a tailnet key. Remove the overrides to use the
+broker's default routes, or configure the broker's IPv4 address in
+`inference.url` too. If a provider route uses a different port from
+`inference.url`, list both broker endpoints in `egress.direct`.
 
 A repository gets agent runs with the workflow below, a bounds file at
 `.github/agentic-job/dispatch.toml` (and `fix.toml` for the `fix` kind), a
