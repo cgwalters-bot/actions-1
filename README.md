@@ -355,9 +355,9 @@ enables no caller, settings, credentials, admission or live dispatch.
 ### Secondary pull requests
 
 The wrappers need no secondary-specific input. Policy, check and apply all
-pin agentic-job v0.6.18 (`489c69d`); its
-[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/workflow.md)
-and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/safe-outputs.md)
+pin agentic-job v0.6.20 (`489c69d`); its
+[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/818befc5ad0463a59f0706bacd294ce63ed1e12e/docs/workflow.md)
+and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/818befc5ad0463a59f0706bacd294ce63ed1e12e/docs/safe-outputs.md)
 govern this feature, not the older v0.6.11 release plan.
 
 The concrete threat is an agent redirecting a privileged write to another
@@ -501,7 +501,7 @@ them into the verdict comment. The policy call requests them with
 more, as [this repository's](workflow/review.toml) do; with older bounds the
 policy job refuses every review. `REVIEW_HISTORY=true` gives the agent the
 pull request's earlier reviews as untrusted data
-([upstream](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/review.md#review-history)).
+([upstream](https://github.com/cgwalters-forge/agentic-job/blob/818befc5ad0463a59f0706bacd294ce63ed1e12e/docs/review.md#review-history)).
 The shared task describes both inline findings and review history.
 
 Keep approval requirements separate from workflow completion. Do not enroll
@@ -553,7 +553,7 @@ its review kind uses separate literal commit-pinned steps.
 ### Advisory prose (default off)
 
 The independent `prose-*` chain in the review wrapper uses agentic-job
-**v0.6.15**, commit `d5452b346d13fb82849a73ef49f6f9238fb57f34`, for policy,
+**v0.6.15**, commit `818befc5ad0463a59f0706bacd294ce63ed1e12e`, for policy,
 prepare/run, check and apply. Its policy binary, source actions and publishing
 workflows must stay at that one commit. The main verdict composition retains
 its independently matched pins and runner-user setup described above; the
@@ -750,7 +750,7 @@ legacy removal or rollout is part of this change.
 
 A review run can also classify a draft for agent-board's pass, following
 agentic-job's
-[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/d5452b346d13fb82849a73ef49f6f9238fb57f34/docs/review.md#draft-classifier-reviews).
+[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/818befc5ad0463a59f0706bacd294ce63ed1e12e/docs/review.md#draft-classifier-reviews).
 The threat is laundering agent prose, an ordinary review or an implementation
 run into a checked quick classification by attaching the trusted writer job
 name, so this is off unless the caller passes `review-draft-classifier: true`.
