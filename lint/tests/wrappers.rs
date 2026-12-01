@@ -17,6 +17,7 @@ const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const REVIEW_CALLER: &str = ".github/workflows/review.yml";
 // Both wrappers' agent job, called by local path.
 const AGENT: &str = ".github/workflows/cgwalters-agent.yml";
+const SMOKE: &str = ".github/workflows/secure-host.yml";
 
 // Keep refused legacy inputs declared so callers get an actionable target
 // error, but never forward a provider credential or session listener to the
@@ -739,6 +740,67 @@ fn both_wrappers_grant_check_exactly_what_its_jobs_ask_for() {
         assert!(granted, "{file}");
         assert!(!check.contains("secrets"), "{file}");
     }
+}
+
+// From v0.6.20 check.yml refuses a replacement series whose push request has
+// an open checkpoint its last commit lacks, unless `agent-exit` says the run
+// stopped at a limit (3 or 124): without it a fix run stopped there loses
+// its checked recovery artifact.
+// Every check call takes the exit of the job whose proposals it checks.
+#[test]
+fn every_check_call_gets_the_agent_exit_so_a_stopped_fix_run_can_recover() {
+    let agent = yaml(&read(AGENT));
+    assert_eq!(
+        agent["on"]["workflow_call"]["outputs"]["exit"]["value"].as_str(),
+        Some("${{ jobs.agent.outputs.exit }}")
+    );
+    assert!(agent["jobs"]["agent"]["outputs"]["exit"].as_str().is_some());
+    let mut calls = 0;
+    for file in [AGENTIC_JOB, REVIEW, SMOKE] {
+        let workflow = yaml(&read(file));
+        let jobs = workflow["jobs"].as_hash().unwrap();
+        for (name, check) in jobs {
+            let name = name.as_str().unwrap();
+            if !check["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.contains("/check.yml@"))
+            {
+                continue;
+            }
+            calls += 1;
+            let producer = check["with"]["safe-outputs-artifact-id"]
+                .as_str()
+                .and_then(|v| v.strip_prefix("${{ needs."))
+                .and_then(|v| v.strip_suffix(".outputs.safe-outputs-artifact-id }}"))
+                .unwrap_or_else(|| panic!("{file} {name}: proposals not from a needed job"));
+            assert_eq!(
+                check["with"]["agent-exit"].as_str(),
+                Some(format!("${{{{ needs.{producer}.outputs.exit }}}}").as_str()),
+                "{file} {name}"
+            );
+            let needs = match &check["needs"] {
+                Yaml::String(one) => vec![one.as_str()],
+                many => many
+                    .as_vec()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Yaml::as_str)
+                    .collect(),
+            };
+            assert!(needs.contains(&producer), "{file} {name}: needs {producer}");
+            let producer = &workflow["jobs"][producer];
+            assert!(
+                producer["uses"].as_str() == Some("./.github/workflows/cgwalters-agent.yml")
+                    || producer["outputs"]["exit"].as_str().is_some(),
+                "{file} {name}: the agent job exposes no exit"
+            );
+        }
+    }
+    assert_eq!(calls, 4);
+}
+
+fn yaml(text: &str) -> Yaml {
+    YamlLoader::load_from_str(text).unwrap().remove(0)
 }
 
 /// Each (scope, level) of every `permissions:` block at indent 4.

@@ -12,7 +12,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 // the tag of its CI build (`build-DIGEST`), which zizmor's ref-version-mismatch
 // audit resolves. A bump changes this, the six calls, the smoke job's two and
 // the README.
-const PIN: &str = "d5452b346d13fb82849a73ef49f6f9238fb57f34 # v0.6.18";
+const PIN: &str = "818befc5ad0463a59f0706bacd294ce63ed1e12e # v0.6.20";
 const PROSE_PIN: &str = PIN;
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
@@ -2713,7 +2713,15 @@ fn disabled_legacy_callers_need_no_prose_files_and_detection_is_not_bypassed() {
     );
     // No override reaches upstream check: its normal required validation stays.
     let with = workflow["jobs"]["prose-check"]["with"].as_hash().unwrap();
-    assert_eq!(with.len(), 3);
+    assert_eq!(
+        with.keys().filter_map(Yaml::as_str).collect::<Vec<_>>(),
+        [
+            "policy",
+            "safe-outputs-artifact-id",
+            "safe-outputs-artifact-digest",
+            "agent-exit",
+        ]
+    );
     assert_eq!(
         steps.last().unwrap()["env"]["DETECT_MODEL"].as_str(),
         Some("${{ vars.AGENTIC_JOB_DETECT_MODEL }}")
