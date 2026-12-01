@@ -155,10 +155,9 @@ callers. It covers the shared agent job's steps and check's input, not the
 tailnet join, registration or apply, which only real runs exercise.
 
 The dispatch wrapper refuses these inputs before anything is provisioned:
-`session` (and `idle-minutes`), `inference-register:
-api-key`, `inference-provider` and an `INFERENCE_API_KEY`. The inputs stay
-declared so a caller passing them gets that message. The scripted agent
-`fake` stays unsupported. Upstream's own admission refuses a configuration
+`inference-register: api-key`, `inference-provider` and an
+`INFERENCE_API_KEY`. The inputs stay declared so a caller passing them gets
+that message. The scripted agent `fake` stays unsupported. Upstream's own admission refuses a configuration
 with `[mcp]` or `api-key`. ACP's `[child-agent]`
 (`acp-experiment`) is also unsupported under the pinned runner-only
 implementation. To avoid joining the tailnet, minting a key and registering
@@ -202,13 +201,26 @@ verification and self-pin lint policy remain outstanding.
 
 ### Session limitations
 
-The dispatch wrapper does not forward `session` or `idle-minutes`, and the
-shared agent job rejects `[session] listen = true` in the policy-prepared
-configuration before joining the tailnet or setting up the listener. The
-pinned action checks repository visibility with the job token after the
-agent runs. Leaving the agent's token input empty would neither isolate that
-same-user step nor support authenticated coordinator reads. Listening needs
-a separate credential boundary and a supported coordinator read path.
+A listening run (agentic-job's `specs/session.md`) is off by default. The
+dispatch wrapper forwards `session: true` and `idle-minutes` (1 to 60,
+empty for agentic-job's 10) to policy, except for `review` and
+`research-artifact-only`, for which the target job refuses them. A caller's
+configuration can set `[session] listen = true` instead, and must in either
+case name `operators`, `origins` and optionally `capability` in its
+`[session]` table; the default hosted.toml names none. The tailnet needs
+HTTPS certificates enabled, and a `capability` grant's source must not
+include the tag the runners join with, or another job could attach. The
+agent job then keeps its tailnet state in a root-only directory, where
+Tailscale keeps the listener's certificate. Setup prints the `wss://`
+endpoint in the agent job's log; the wrapper does not post it to the issue.
+
+Whoever attaches is the runner's user and can take what the agent job
+holds: its read-only job token, which the pinned action also uses after the
+agent exits, as agentic-job's job contract expects. The agent job has no
+write scope, and every write waits for the checked apply. The shared agent
+job refuses `[session] listen = true` before joining the tailnet unless its
+caller passes `listen`, which the dispatch wrapper does except for review
+and `research-artifact-only` and the review wrapper never does.
 
 `kind: session` is not that listener. It is a repository-triage run
 (tracker#1505): one pass over the target repository, started from an
@@ -220,8 +232,8 @@ caller's `allow` file, at most 3 outputs; the checked apply; and the
 caller's `budget` and `max-requests` (defaults 500 AIC and 400 requests,
 requests at most 1000), the 75-minute timeout and the broker's aggregate
 limits. A session needs no other
-caller setting than adding `session` to its `kind` choices, and the
-`session` boolean stays refused with it.
+caller setting than adding `session` to its `kind` choices; the `session`
+boolean, above, also makes it listen.
 
 Ordinary triage requires an issue and hands back only those four outputs.
 `triage-outputs-from-allow: true` (off by default, and triage only) lets
@@ -302,7 +314,8 @@ The concrete threat is posting attacker-controlled supervisor requests as the
 bot before the trusted executor admits them. The caller-owned boolean
 `research-artifact-only` defaults to **false** and is accepted only with
 `kind: research`. It rejects implement, triage, fix, review and repository
-sessions; the `session` listener and `idle-minutes` remain refused too.
+sessions, and a listener, whether from the `session` input or the caller
+configuration's `[session] listen`.
 The existing pinned policy/run/check path still enforces the caller's bounds,
 analysis-only tree and three-output ceiling. No supervisor decoder, admission,
 cap or ledger logic moves here.
