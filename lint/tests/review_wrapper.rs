@@ -12,7 +12,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 // the tag of its CI build (`build-DIGEST`), which zizmor's ref-version-mismatch
 // audit resolves. A bump changes this, the six calls, the smoke job's two and
 // the README.
-const PIN: &str = "818befc5ad0463a59f0706bacd294ce63ed1e12e # v0.6.20";
+const PIN: &str = "cc95cd66706489618c19568a12f7e991520efe02 # v0.6.21";
 const PROSE_PIN: &str = PIN;
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
