@@ -2023,7 +2023,7 @@ fn wrappers_forward_the_configured_write_policy_to_the_host_action() {
 }
 
 #[test]
-fn shared_runner_refuses_listener_or_setup_home_override_in_prepared_policy_config() {
+fn shared_runner_refuses_review_listener_or_setup_home_override_in_prepared_policy_config() {
     let source = yaml(&read(AGENT));
     let steps = source["jobs"]["agent"]["steps"].as_vec().unwrap();
     let gate = steps
@@ -2038,16 +2038,53 @@ fn shared_runner_refuses_listener_or_setup_home_override_in_prepared_policy_conf
         gate["env"]["AGENT_HOME"].as_str(),
         Some("${{ runner.temp }}/agent-home")
     );
+    assert_eq!(
+        gate["env"]["REVIEW"].as_str(),
+        Some("${{ fromJSON(inputs.policy).review }}")
+    );
+    assert_eq!(gate["env"]["LISTEN"].as_str(), Some("${{ inputs.listen }}"));
+    assert_eq!(
+        source["on"]["workflow_call"]["inputs"]["listen"]["default"].as_bool(),
+        Some(false)
+    );
+    // A configuration that listens though the caller did not pass `listen`
+    // (a `session: false` artifact-only or prose run) is refused, and an
+    // unknown kind of run is a review.
     let script = gate["run"].as_str().unwrap();
     let temp = tempfile::tempdir().unwrap();
     let job = temp.path().join(".agentic-job");
     fs::create_dir(&job).unwrap();
+    let listen = "[session]\nlisten = true";
+    for (allowed, review) in [
+        ("false", "false"),
+        ("", "false"),
+        ("true", "true"),
+        ("true", ""),
+    ] {
+        fs::write(job.join("config.toml"), listen).unwrap();
+        let output = Command::new("python3")
+            .args(["-c", script])
+            .env("AGENT_HOME", "/trusted/agent-home")
+            .env("LISTEN", allowed)
+            .env("REVIEW", review)
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{allowed:?}/{review:?}");
+        assert!(
+            stderr.contains("review, prose and research-artifact-only runs do not listen"),
+            "{stderr}"
+        );
+    }
     for (text, refused) in [
         ("[agent]\nname = 'opencode'", false),
         ("[session]\nwatch-item = true", false),
         ("[session]\nlisten = false", false),
-        ("[session]\nlisten = true", true),
+        (listen, false),
+        ("[session]\nlisten = true\nidle-minutes = 60", false),
         ("session.listen = 'false'", true),
+        ("session.listen = 1", true),
         ("[session", true),
         ("[host.env]\nHOME = '/other'", false),
         ("setup.script = 'setup.sh'", false),
@@ -2065,16 +2102,30 @@ fn shared_runner_refuses_listener_or_setup_home_override_in_prepared_policy_conf
         ),
     ] {
         fs::write(job.join("config.toml"), text).unwrap();
+        let outputs = temp.path().join("outputs");
+        fs::write(&outputs, "").unwrap();
         let output = Command::new("python3")
             .args(["-c", script])
             .env("AGENT_HOME", "/trusted/agent-home")
+            .env("REVIEW", "false")
+            .env("LISTEN", "true")
+            .env("GITHUB_OUTPUT", &outputs)
             .current_dir(temp.path())
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(!output.status.success(), refused, "{text}: {stderr}");
-        if text.contains("listen") && refused {
-            assert!(stderr.contains("listening sessions require a separate credential boundary"));
+        // The join keeps Tailscale state, for serve's certificate, only then.
+        if !refused {
+            let listening = text.contains("listen = true");
+            assert_eq!(
+                fs::read_to_string(&outputs).unwrap(),
+                format!("listen={listening}\n"),
+                "{text}"
+            );
+        }
+        if text.contains("listen =") && refused {
+            assert!(stderr.contains("[session] listen must be true or false"));
         }
         if text.contains("HOME") && refused {
             assert!(stderr.contains("setup requires the shared runner home"));

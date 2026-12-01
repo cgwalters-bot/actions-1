@@ -20,8 +20,8 @@ const AGENT: &str = ".github/workflows/cgwalters-agent.yml";
 const SMOKE: &str = ".github/workflows/secure-host.yml";
 
 // Keep refused legacy inputs declared so callers get an actionable target
-// error, but never forward a provider credential or session listener to the
-// runner-only agent. The executable refusal cases remain in the Node suite.
+// error, and never forward a provider credential to the runner-only agent.
+// The executable refusal cases remain in the Node suite.
 #[test]
 fn runner_only_refused_inputs_and_credential_wiring() {
     let text = read(AGENTIC_JOB);
@@ -61,15 +61,27 @@ fn runner_only_refused_inputs_and_credential_wiring() {
         Some("github-oidc")
     );
     let policy = job(&text, "policy");
-    for forbidden in [
-        line(6, "session:"),
-        "idle-minutes".into(),
-        "inference-provider".into(),
-    ] {
-        assert!(!policy.contains(&forbidden), "policy: {forbidden}");
-    }
-    assert!(workflow["jobs"]["policy"]["with"]["session"].is_badvalue());
+    assert!(!policy.contains("inference-provider"), "policy");
+    // A listening run goes to policy, never for a review; the agent job
+    // reads it from policy's configuration, not an input.
+    let with = &workflow["jobs"]["policy"]["with"];
+    assert_eq!(
+        with["session"].as_str(),
+        Some("${{ inputs.kind != 'review' && inputs.session }}")
+    );
+    assert_eq!(
+        with["idle-minutes"].as_str(),
+        Some("${{ inputs.kind != 'review' && inputs.idle-minutes || '' }}")
+    );
     assert!(workflow["jobs"]["agent"]["with"]["session"].is_badvalue());
+    // A caller configuration can listen without the `session` input, so the
+    // agent job admits it only where the dispatch wrapper says so, and
+    // never for the review wrapper's calls.
+    assert_eq!(
+        workflow["jobs"]["agent"]["with"]["listen"].as_str(),
+        Some("${{ inputs.kind != 'review' && !inputs.research-artifact-only }}")
+    );
+    assert!(!read(REVIEW).contains("listen:"), "review");
     for forbidden in [
         "TAILNET_DOMAIN",
         "session-host",
@@ -81,7 +93,6 @@ fn runner_only_refused_inputs_and_credential_wiring() {
     let agent = read(AGENT);
     for forbidden in [
         "inputs.session",
-        "statedir:",
         "inference-api-key",
         "mcp-token",
         "agent-user",
@@ -89,6 +100,11 @@ fn runner_only_refused_inputs_and_credential_wiring() {
     ] {
         assert!(!agent.contains(forbidden), "agent: {forbidden}");
     }
+    // Tailscale state, for serve's certificate, only for a listening run.
+    assert_eq!(
+        captures(&agent, "statedir: "),
+        ["${{ steps.admit.outputs.listen == 'true' && '/var/lib/tailscale' || '' }}"]
+    );
 }
 
 #[test]

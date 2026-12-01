@@ -26,6 +26,12 @@ on:
         description: Prepare bounded advisory inputs after hardening, before run
         type: boolean
         default: false
+      listen:
+        description: >-
+          Admit a caller configuration's `[session] listen = true`; never for a review, prose or
+          research-artifact-only run, whose output can feed a privileged executor
+        type: boolean
+        default: false
       policy:
         description: >-
           `toJSON(needs.policy.outputs)` of the wrapper's policy.yml call: the caller's commit,
@@ -188,18 +194,30 @@ jobs:
           CALLER_PRIVATE: ${{ toJSON(github.event.repository.private) }}
           AGENT_USER: runner
         run: python3 .agentic-job-source/workflow/runner-setup.py admit
-      # The pinned run action uses the job token after the agent runs. An
-      # empty github-token input does not isolate that same-user step.
+      # Whoever attaches to a listening run is the runner's user and can take
+      # this job's token, which is read-only (agentic-job's job contract):
+      # writes stay in apply. The composed configuration can enable listening
+      # whatever the `session` input said, so only a caller's `listen` admits
+      # it; an empty or unknown `review` refuses it too. Policy's
+      # --no-session covers a review already; this keeps it if that moves.
       - name: Admit shared-runner setup and session settings
+        id: admit
         shell: python3 {0}
         env:
           AGENT_HOME: ${{ runner.temp }}/agent-home
+          REVIEW: ${{ fromJSON(inputs.policy).review }}
+          LISTEN: ${{ inputs.listen }}
         run: |
           import os, sys, tomllib
           with open('.agentic-job/config.toml', 'rb') as source:
               config = tomllib.load(source)
-          if config.get('session', {}).get('listen', False) is not False:
-              sys.exit('listening sessions require a separate credential boundary; remove [session] listen from the caller configuration')
+          listen = config.get('session', {}).get('listen', False)
+          if type(listen) is not bool:
+              sys.exit(f'[session] listen must be true or false, not {listen!r}')
+          if listen and (os.environ['LISTEN'] != 'true' or os.environ['REVIEW'] != 'false'):
+              sys.exit('review, prose and research-artifact-only runs do not listen; remove [session] listen from the caller configuration')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'listen={str(listen).lower()}', file=output)
           # Both pinned helpers overlay host.env on HOME. Do not let it redirect setup away from the fixed agent bin.
           home = os.environ['AGENT_HOME']
           host = config.get('host', config.get('sandbox', {}))
@@ -295,6 +313,10 @@ jobs:
           hostname: agentic-job-${{ github.run_id }}-${{ github.run_attempt }}-agent
           proxy: ${{ steps.endpoint.outputs.url }}
           resolve-proxy: ${{ steps.endpoint.outputs.mode != 'direct' }}
+          # A listening run's `tailscale serve` needs an HTTPS certificate,
+          # which Tailscale keeps in its state; under a root-owned parent,
+          # so the runner's user cannot swap the directory.
+          statedir: ${{ steps.admit.outputs.listen == 'true' && '/var/lib/tailscale' || '' }}
       # As prepare's `inference-address` would (prepare runs before the
       # admission, and so before the join): a name's address goes into a
       # job-local copy, which the reachability check and the host's

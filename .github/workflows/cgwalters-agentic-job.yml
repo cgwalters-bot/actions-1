@@ -146,14 +146,16 @@ on:
         description: "The most inference requests the run may make, 1 to 1000"
         type: string
         default: "400"
-      # Kept so callers get a refusal here rather than from GitHub. Separate
-      # from `kind: session`, the repository-triage profile.
+      # A listening run (agentic-job's specs/session.md), off by default and
+      # never for review or artifact-only research. Separate from `kind:
+      # session`, the repository-triage profile. Who may attach is the
+      # caller configuration's `[session]` table, which can also set listen.
       session:
-        description: "Refused until listening sessions have a separate credential boundary"
+        description: "After the task's turn, wait for the operator's prompts over the tailnet; not for review or research-artifact-only"
         type: boolean
         default: false
       idle-minutes:
-        description: "Refused unless empty, as session is"
+        description: "With session: minutes to wait for the next prompt, 1 to 60; empty for agentic-job's default of 10"
         type: string
         default: ""
       runner:
@@ -360,8 +362,16 @@ jobs:
             if (process.env.ITEM_REPO && ['review', 'fix'].includes(profile)) {
               throw new Error('item-repo is not for review or fix');
             }
-            if (process.env.SESSION === 'true' || process.env.IDLE_MINUTES !== '') {
-              throw new Error('session and idle-minutes are refused: listening sessions require a separate credential boundary');
+            // Whoever attaches can take the agent job's token, read-only by
+            // agentic-job's job contract; every write stays in apply.
+            const session = process.env.SESSION === 'true';
+            const idle = process.env.IDLE_MINUTES;
+            if (session && (profile === 'review' || artifactOnly)) {
+              throw new Error('session is not for review or research-artifact-only');
+            }
+            if (idle !== '' && !session) throw new Error('idle-minutes requires session');
+            if (idle !== '' && (!/^[1-9][0-9]?$/.test(idle) || Number(idle) > 60)) {
+              throw new Error('idle-minutes must be an integer from 1 to 60');
             }
             // What needed the sandbox user, refused before anything is
             // provisioned: the runner is the only agent user since
@@ -687,6 +697,9 @@ jobs:
       apply-environment: ${{ inputs.kind != 'review' && !inputs.research-artifact-only && (inputs.apply-environment || vars.APPLY_ENVIRONMENT) || '' }}
       budget: ${{ inputs.kind == 'review' && '500' || inputs.budget }}
       timeout: '75'
+      # Checked in the target job; a review never listens.
+      session: ${{ inputs.kind != 'review' && inputs.session }}
+      idle-minutes: ${{ inputs.kind != 'review' && inputs.idle-minutes || '' }}
       # Keep the finished work of a run that stops on its budget, except for
       # fix, a review or PR triage, whose partial result is not worth applying.
       apply-partial: ${{ !inputs.research-artifact-only && (inputs.kind == 'implement' || inputs.kind == 'research' || (inputs.kind == 'triage' && needs.target.outputs.item-kind == 'issue') || inputs.kind == 'session') }}
@@ -953,6 +966,10 @@ jobs:
       inference-address: ${{ needs.register.outputs.inference-address }}
       # Head code can exfiltrate even a read-only token: a review gets none.
       github-reads: ${{ inputs.kind != 'review' }}
+      # Whether the caller configuration may listen, as the target job
+      # admits the `session` input: an artifact-only run's output can feed
+      # a privileged executor.
+      listen: ${{ inputs.kind != 'review' && !inputs.research-artifact-only }}
 
   check:
     needs: [policy, agent]
