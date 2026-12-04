@@ -7,13 +7,11 @@ use std::process::{Command, Stdio};
 
 use yaml_rust2::{Yaml, YamlLoader};
 
-// What both wrappers call, by immutable commit with its tag as a comment: a
-// release, or, when a caller needs an unreleased fix, a commit of main with
-// the tag of its CI build (`build-DIGEST`), which zizmor's ref-version-mismatch
-// audit resolves. A bump changes this, the six calls, the smoke job's two and
-// the README.
+// The review and smoke workflows use a release. Dispatch temporarily pins
+// the main commit that adds the job-limit-derived timeout (agentic-job#5174).
 const PIN: &str = "cc95cd66706489618c19568a12f7e991520efe02 # v0.6.21";
 const PROSE_PIN: &str = PIN;
+const DISPATCH_PIN: &str = "592a1f7a5e722f1190677fe748705137d432c435 # from main";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
@@ -1802,12 +1800,12 @@ fn both_wrappers_retain_release_pins_and_check_proxy_between_join_and_setup() {
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         );
     }
-    for file in [DISPATCH, REVIEW] {
-        wrapper_release_and_order(&read(file));
+    for (file, pin) in [(DISPATCH, DISPATCH_PIN), (REVIEW, PIN)] {
+        wrapper_release_and_order(&read(file), pin);
     }
 }
 
-fn wrapper_release_and_order(text: &str) {
+fn wrapper_release_and_order(text: &str, pin: &str) {
     let file = "wrapper fixture";
     let calls: Vec<_> = text
         .lines()
@@ -1829,7 +1827,7 @@ fn wrapper_release_and_order(text: &str) {
         assert!(call.starts_with("cgwalters-forge/agentic-job/"), "{file}");
         assert_eq!(
             call.split_once('@').unwrap().1,
-            if index < 3 { PIN } else { PROSE_PIN },
+            if index < 3 { pin } else { PROSE_PIN },
             "{file}"
         );
     }
@@ -2293,18 +2291,18 @@ fn separate_immutable_host_pin_retains_wrapper_and_smoke_contracts() {
             assert!(std::panic::catch_unwind(|| host_source(&changed, name)).is_err());
         }
     }
-    for file in [DISPATCH, REVIEW] {
+    for (file, pin) in [(DISPATCH, DISPATCH_PIN), (REVIEW, PIN)] {
         let text = read(file);
-        wrapper_release_and_order(&text);
+        wrapper_release_and_order(&text, pin);
         if file == REVIEW {
             review_source(&text);
         }
         for call in ["policy", "check", "apply"] {
             let changed = text.replace(
-                &format!("/{call}.yml@{PIN}"),
+                &format!("/{call}.yml@{pin}"),
                 &format!("/{call}.yml@{} # v0.6.9", "b".repeat(40)),
             );
-            assert!(std::panic::catch_unwind(|| wrapper_release_and_order(&changed)).is_err());
+            assert!(std::panic::catch_unwind(|| wrapper_release_and_order(&changed, pin)).is_err());
         }
     }
 }
