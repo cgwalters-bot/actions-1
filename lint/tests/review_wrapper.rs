@@ -7,11 +7,8 @@ use std::process::{Command, Stdio};
 
 use yaml_rust2::{Yaml, YamlLoader};
 
-// The review and smoke workflows use a release. Dispatch temporarily pins
-// the main commit that adds the job-limit-derived timeout (agentic-job#5174).
-const PIN: &str = "cc95cd66706489618c19568a12f7e991520efe02 # v0.6.21";
-const PROSE_PIN: &str = PIN;
-const DISPATCH_PIN: &str = "592a1f7a5e722f1190677fe748705137d432c435 # from main";
+// The review, dispatch and smoke workflows use one release.
+const PIN: &str = "ce21ddb3af81f0b1b77bfbd347311aee867be2e2 # v0.6.23";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
@@ -1800,12 +1797,12 @@ fn both_wrappers_retain_release_pins_and_check_proxy_between_join_and_setup() {
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         );
     }
-    for (file, pin) in [(DISPATCH, DISPATCH_PIN), (REVIEW, PIN)] {
-        wrapper_release_and_order(&read(file), pin);
+    for file in [DISPATCH, REVIEW] {
+        wrapper_release_and_order(&read(file));
     }
 }
 
-fn wrapper_release_and_order(text: &str, pin: &str) {
+fn wrapper_release_and_order(text: &str) {
     let file = "wrapper fixture";
     let calls: Vec<_> = text
         .lines()
@@ -1823,13 +1820,9 @@ fn wrapper_release_and_order(text: &str, pin: &str) {
         if has_prose { 6 } else { 3 },
         "{file}"
     );
-    for (index, call) in calls.iter().enumerate() {
+    for call in calls {
         assert!(call.starts_with("cgwalters-forge/agentic-job/"), "{file}");
-        assert_eq!(
-            call.split_once('@').unwrap().1,
-            if index < 3 { pin } else { PROSE_PIN },
-            "{file}"
-        );
+        assert_eq!(call.split_once('@').unwrap().1, PIN, "{file}");
     }
     let source = yaml(text);
     assert_eq!(
@@ -2291,18 +2284,18 @@ fn separate_immutable_host_pin_retains_wrapper_and_smoke_contracts() {
             assert!(std::panic::catch_unwind(|| host_source(&changed, name)).is_err());
         }
     }
-    for (file, pin) in [(DISPATCH, DISPATCH_PIN), (REVIEW, PIN)] {
+    for file in [DISPATCH, REVIEW] {
         let text = read(file);
-        wrapper_release_and_order(&text, pin);
+        wrapper_release_and_order(&text);
         if file == REVIEW {
             review_source(&text);
         }
         for call in ["policy", "check", "apply"] {
             let changed = text.replace(
-                &format!("/{call}.yml@{pin}"),
+                &format!("/{call}.yml@{PIN}"),
                 &format!("/{call}.yml@{} # v0.6.9", "b".repeat(40)),
             );
-            assert!(std::panic::catch_unwind(|| wrapper_release_and_order(&changed, pin)).is_err());
+            assert!(std::panic::catch_unwind(|| wrapper_release_and_order(&changed)).is_err());
         }
     }
 }
@@ -2546,7 +2539,7 @@ fn prose_is_separate_default_off_and_uses_exact_advisory_contract() {
             jobs[name]["uses"]
                 .as_str()
                 .unwrap()
-                .ends_with(PROSE_PIN.split_once(' ').unwrap().0)
+                .ends_with(PIN.split_once(' ').unwrap().0)
         );
         excludes(
             job(&text, name),
