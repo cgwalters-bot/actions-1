@@ -296,6 +296,26 @@ fn job(workflow: &str, name: &str) -> String {
 }
 
 #[test]
+fn dispatch_derives_agent_timeout_from_job_limit() {
+    let workflow = YamlLoader::load_from_str(&read(AGENTIC_JOB))
+        .unwrap()
+        .remove(0);
+    let policy = &workflow["jobs"]["policy"]["with"];
+    assert!(policy["timeout"].is_badvalue(), "use the policy default");
+
+    let agent = YamlLoader::load_from_str(&read(AGENT)).unwrap().remove(0);
+    let timeout = agent["jobs"]["agent"]["timeout-minutes"].as_str().unwrap();
+    let dispatch_limit = timeout
+        .strip_prefix("${{ inputs.prose && 15 || ")
+        .unwrap()
+        .strip_suffix(" }}")
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    assert_eq!(policy["job-timeout-minutes"].as_i64(), Some(dispatch_limit));
+}
+
+#[test]
 fn dispatched_review_keeps_base_policy_and_credential_free_head_access() {
     let workflow = read(AGENTIC_JOB);
     let policy = job(&workflow, "policy");
@@ -305,7 +325,6 @@ fn dispatched_review_keeps_base_policy_and_credential_free_head_access() {
         "allow: ${{ inputs.kind == 'review' && needs.target.outputs.review-allow",
         "inputs.kind == 'review' && needs.target.outputs.review-config",
         "budget: ${{ inputs.kind == 'review' && '500'",
-        "timeout: '75'",
     ] {
         assert!(policy.contains(required), "policy must retain {required}");
     }

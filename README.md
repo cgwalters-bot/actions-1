@@ -88,8 +88,7 @@ Before adopting v0.6.5, callers must migrate every bounds file (`allow`,
 selectors at the top level; exactly one forge section is required.
 Policy calls also require `actions: read` in the caller's permissions.
 
-Both wrappers pin agentic-job release v0.6.13 by commit (`4439980`), with
-the version beside the pin so the release train can find it. It carries the
+Both wrappers adopted agentic-job v0.6.13 at commit `4439980`. It carries the
 outside-host control probe retry (agentic-job#3227) and the `own_author`
 push bound (agentic-job#3164), which tracker's fix runs need for pull
 requests the bot authored.
@@ -230,10 +229,13 @@ The wrapper sends it through the triage path unchanged: policy's
 `add_comment`, `noop`, `missing_tool` and `missing_data` against the
 caller's `allow` file, at most 3 outputs; the checked apply; and the
 caller's `budget` and `max-requests` (defaults 500 AIC and 400 requests,
-requests at most 1000), the 75-minute timeout and the broker's aggregate
+requests at most 1000), the dispatch agent timeout and the broker's aggregate
 limits. A session needs no other
 caller setting than adding `session` to its `kind` choices; the `session`
 boolean, above, also makes it listen.
+
+Dispatch leaves the agent timeout to agentic-job#5174: half the agent job's
+limit (currently 180 minutes out of 360). The job's own limit is unchanged.
 
 Ordinary triage requires an issue and hands back only those four outputs.
 `triage-outputs-from-allow: true` (off by default, and triage only) lets
@@ -368,10 +370,11 @@ enables no caller, settings, credentials, admission or live dispatch.
 
 ### Secondary pull requests
 
-The wrappers need no secondary-specific input. Policy, check and apply all
-pin agentic-job v0.6.21 (`489c69d`); its
-[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/cc95cd66706489618c19568a12f7e991520efe02/docs/workflow.md)
-and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/cc95cd66706489618c19568a12f7e991520efe02/docs/safe-outputs.md)
+The wrappers need no secondary-specific input. Dispatch pins policy, check
+and apply to agentic-job `592a1f7` for the derived timeout; the event review
+wrapper stays at v0.6.21. The pinned
+[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/592a1f7a5e722f1190677fe748705137d432c435/docs/workflow.md)
+and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/592a1f7a5e722f1190677fe748705137d432c435/docs/safe-outputs.md)
 govern this feature, not the older v0.6.11 release plan.
 
 The concrete threat is an agent redirecting a privileged write to another
@@ -733,9 +736,8 @@ approval. Review dispatch therefore has a closed contract:
   Policy receives that expected head and checks it again. The hosted
   sandbox gets no GitHub token or provider key; the pinned runner fetches
   the exact head as data inside that sandbox, never as a privileged
-  checkout. Reviews are capped at 150 inference requests, 500 AIC and 75
-  minutes through policy; the agent job retains its existing
-  outer timeout. Broker aggregate limits still apply.
+  checkout. Reviews are capped at 150 inference requests, 500 AIC and half
+  the agent job's limit through policy. Broker aggregate limits still apply.
 
 Publication remains off unless `AGENT_REAL_REVIEWS=true`. Only a successful
 agent and successful check with APPROVE or CHANGES reach `review submit`;
