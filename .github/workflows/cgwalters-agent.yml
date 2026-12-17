@@ -32,6 +32,10 @@ on:
           research-artifact-only run, whose output can feed a privileged executor
         type: boolean
         default: false
+      disable-egress-proxy:
+        description: Turn off the egress proxy and its write policy for this agent job
+        type: boolean
+        default: false
       policy:
         description: >-
           `toJSON(needs.policy.outputs)` of the wrapper's policy.yml call: the caller's commit,
@@ -172,6 +176,20 @@ jobs:
         with:
           binary-artifact-id: ${{ fromJSON(inputs.policy).binary-artifact-id }}
           policy-artifact-id: ${{ fromJSON(inputs.policy).policy-artifact-id }}
+      # Policy's egress-write-policy input can only enable the policy. Callers
+      # set this only for the pinned hosted.toml; the runner's metadata block
+      # stays on. Drop this once the pin includes agentic-job#5686, which
+      # makes proxy off the default there.
+      # TODO: private repositories get stronger runner egress filtering later.
+      # https://github.com/cgwalters-forge/agentic-job/issues/5669
+      - name: Disable the egress proxy and write policy
+        if: inputs.disable-egress-proxy
+        run: |
+          agentic-job config --from .agentic-job/config.toml \
+            --boolean egress.proxy=false --boolean egress.rust-proxy=false \
+            --boolean egress.write-policy=false --boolean host.deny-runner-metadata=true \
+            > .agentic-job/config.toml.new
+          mv .agentic-job/config.toml.new .agentic-job/config.toml
       # With `review-history`: the pull request's earlier reviews, from the
       # forge with this job's read-only token, which the agent gets anyway,
       # by the policy job's binary before anything of the agent's runs, as

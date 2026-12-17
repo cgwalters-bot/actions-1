@@ -462,8 +462,12 @@ wrapper's inference URL and audience. It has **no inputs**. Repository/organizat
 `INFERENCE_AUDIENCE`, `AGENT_CONFIG`, `AGENT_CONFIG_REPO` and
 `AGENT_CONFIG_PATH` select owner-controlled configuration. Set the last
 two for agents needing external configuration; there is no hard-coded
-configuration repository. `AGENT_CONFIG` otherwise uses the pinned
-agentic-job hosted configuration. `AGENTIC_JOB_TAILSCALE_OAUTH_CLIENT_ID`
+configuration repository. When `AGENT_CONFIG` is unset, the review uses the
+pinned agentic-job hosted configuration, with the egress proxy and write
+policy turned off and the runner metadata block kept on; advisory prose always
+uses it. A caller turns the proxy on through its own `AGENT_CONFIG`, whose
+egress settings the review leaves alone.
+`AGENTIC_JOB_TAILSCALE_OAUTH_CLIENT_ID`
 and `AGENTIC_JOB_TAILSCALE_TAGS`, read by both wrappers, are the tailnet
 login of an organization that [tailnets.json](tailscale/tailnets.json)
 doesn't list. When set, they also replace a listed organization's entry. Either
@@ -569,11 +573,10 @@ its review kind uses separate literal commit-pinned steps.
 ### Advisory prose (default off)
 
 The independent `prose-*` chain in the review wrapper uses agentic-job
-**v0.6.23**, commit `597ef5d517f7141584dad949e29ca3b35b82b212`, for policy,
+**v0.6.24**, commit `597ef5d517f7141584dad949e29ca3b35b82b212`, for policy,
 prepare/run, check and apply. Its policy binary, source actions and publishing
 workflows must stay at that one commit. The main verdict composition retains
-its independently matched pins and runner-user setup described above; the
-advisory does not change its release or network configuration.
+its independently matched pins and runner-user setup described above.
 The advisory calls the same `cgwalters-agent.yml` runner-only path as the main
 review, not another agent workflow or a second implementation. Its independent
 register job validates policy provenance/configuration, joins and mints a

@@ -354,6 +354,8 @@ jobs:
     with:
       policy: ${{ toJSON(needs.policy.outputs) }}
       runner: ${{ vars.AGENT_RUNNER || '"ubuntu-26.04"' }}
+      # Only the pinned hosted.toml; a caller's AGENT_CONFIG keeps its egress.
+      disable-egress-proxy: ${{ vars.AGENT_CONFIG == '' }}
       tailnet-key-attempt: ${{ needs.register.outputs.tailnet-key-attempt }}
       tailnet-key-minted-at: ${{ needs.register.outputs.tailnet-key-minted-at }}
       inference-address: ${{ needs.register.outputs.inference-address }}
@@ -744,6 +746,7 @@ jobs:
     with:
       policy: ${{ toJSON(needs.prose-policy.outputs) }}
       runner: ${{ needs.prose-config.outputs.runner }}
+      disable-egress-proxy: true
       github-reads: true
       prose: true
       tailnet-key-attempt: ${{ needs.prose-register.outputs.tailnet-key-attempt }}

@@ -1633,6 +1633,7 @@ fn agent_source(text: &str) {
             "The policy call's source repository",
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "./.agentic-job-source/prepare",
+            "Disable the egress proxy and write policy",
             "The pull request's earlier reviews",
             "Admit the runner-user configuration",
             "Admit shared-runner setup and session settings",
