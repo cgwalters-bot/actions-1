@@ -247,7 +247,7 @@ jobs:
       agent-config-repo: ${{ steps.target.outputs.agent-config-repo }}
       agent-config-path: ${{ steps.target.outputs.agent-config-path }}
       base: ${{ steps.target.outputs.base }}
-      review-config: ${{ steps.target.outputs.review-config }}
+      config: ${{ steps.target.outputs.config }}
       review-allow: ${{ steps.target.outputs.review-allow }}
       item-kind: ${{ steps.target.outputs.item-kind }}
       advisory-banner: ${{ steps.target.outputs.advisory-banner }}
@@ -289,6 +289,7 @@ jobs:
           REVIEW_POOL: ${{ inputs.pool }}
           REVIEW_POOLS: ${{ vars.REVIEW_POOLS }}
           REVIEW_BOT_IDS: ${{ vars.REVIEW_BOT_IDS }}
+          CONFIG: ${{ inputs.config || vars.AGENT_CONFIG }}
           TASK: ${{ inputs.task }}
           SKILLS: ${{ inputs.skills }}
           MAX_REQUESTS: ${{ inputs.max-requests }}
@@ -330,6 +331,12 @@ jobs:
               throw new Error('cgwalters-agentic-job runs only from a public repository');
             }
             const profile = process.env.PROFILE;
+            const { posix } = require('node:path');
+            const hosted = '.agentic-job-source/.github/agentic-job/hosted';
+            const hostedRust = `${hosted}-rust.toml`;
+            // The pinned release moved Rust tools to hosted-rust.toml. Do not resolve parent traversal.
+            const compatibleConfig = config => !config.split('/').includes('..') &&
+              posix.normalize(config) === `${hosted}.toml` ? hostedRust : config;
             // A session is a repository-triage run on one issue (tracker#1505):
             // policy's `analysis` kind with triage's outputs, bounds and caps.
             if (!['implement', 'triage', 'research', 'session', 'review', 'fix'].includes(profile)) {
@@ -399,7 +406,9 @@ jobs:
                   typeof selected.model !== 'string' || selected.model.trim() !== selected.model || !/^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,199}$/.test(selected.model)) {
                 throw new Error('Review pool must resolve to an explicit supported agent and model');
               }
-              const config = Object.hasOwn(selected, 'config') ? selected.config : '.agentic-job-source/.github/agentic-job/hosted.toml';
+              const configured = Object.hasOwn(selected, 'config') ? selected.config : hostedRust;
+              // Alias only the legacy upstream profile before validating the pool path.
+              const config = typeof configured === 'string' ? compatibleConfig(configured) : configured;
               if (typeof config !== 'string' || config.trim() !== config || !/^[A-Za-z0-9_.\/-]+\.toml$/.test(config) ||
                   config.startsWith('/') || config.split('/').some(p => !p || p === '.' || p === '..')) {
                 throw new Error('Review pool config must be a base-owned relative TOML path');
@@ -476,7 +485,7 @@ jobs:
                 allow = 'workflow/review-command.toml';
               }
               core.setOutput('base', caller.default_branch);
-              core.setOutput('review-config', config);
+              core.setOutput('config', config);
               core.setOutput('review-allow', allow);
               core.setOutput('agent', selected.agent);
               core.setOutput('model', selected.model);
@@ -492,6 +501,7 @@ jobs:
               return;
             }
             core.setOutput('base', base || 'main');
+            core.setOutput('config', compatibleConfig(process.env.CONFIG || '.github/agentic-job/hosted.toml'));
             const agent = process.env.AGENT;
             // The scripted agent needs no tailnet or broker, which the
             // register and agent jobs here always join and use.
@@ -630,7 +640,7 @@ jobs:
   # on no event here.
   policy:
     needs: target
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
     # The write scopes are for the notify job alone, which posts the one
     # status comment; the policy job itself downscopes to read. The apply
     # token lets notify post it on an item of another repository, which the
@@ -666,7 +676,7 @@ jobs:
       agent-config-repo: ${{ needs.target.outputs.agent-config-repo }}
       agent-config-path: ${{ needs.target.outputs.agent-config-path }}
       agent-skills: ${{ needs.target.outputs.skills == 'true' }}
-      config: ${{ inputs.kind == 'review' && needs.target.outputs.review-config || inputs.config || vars.AGENT_CONFIG || '.github/agentic-job/hosted.toml' }}
+      config: ${{ needs.target.outputs.config }}
       fake-profile: ${{ needs.target.outputs.agent == 'fake' && ((inputs.kind == 'triage' || inputs.kind == 'research' || inputs.kind == 'session') && 'comment' || (inputs.kind == 'fix' && 'implement' || inputs.kind)) || '' }}
       # Counted by the proxy for every real agent; vibe requires it, having
       # no price for a model to hold a budget against. Checked in the target job.
@@ -991,7 +1001,7 @@ jobs:
       actions: read
       id-token: write
     # No secret crosses this boundary.
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
     with:
       policy: ${{ toJSON(needs.policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.agent.outputs.safe-outputs-artifact-id }}
@@ -1145,7 +1155,7 @@ jobs:
     # Reviews publish only through checked submit, never through the PAT or
     # as an unbound comment. The reusable apply concludes even on check refusal.
     if: ${{ always() && inputs.kind != 'review' && !inputs.research-artifact-only && needs.policy.result == 'success' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
     # The caller's token for applying, under the generic name both workflows
     # declare: only the apply job reads it, in the environment
     # `apply-environment` names. Named, never inherited. No repository

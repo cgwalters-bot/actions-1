@@ -31,7 +31,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
     with:
       id: wrapper-smoke
       runner: '"ubuntu-26.04"'
@@ -71,13 +71,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cgwalters-forge/agentic-job
-          ref: 597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+          ref: 43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
           path: .agentic-job-source
           persist-credentials: false
       - uses: ./.agentic-job-source/prepare
         with:
           binary-artifact-id: ${{ needs.wrapper-policy.outputs.binary-artifact-id }}
           policy-artifact-id: ${{ needs.wrapper-policy.outputs.policy-artifact-id }}
+      - name: Test the wrapper's review history handoff
+        env:
+          AGENTIC_JOB_SOURCE: ${{ github.workspace }}/.agentic-job-source
+          AGENTIC_JOB_SMOKE_DIR: ${{ github.workspace }}/.agentic-job
+        run: cargo test --locked --manifest-path lint/Cargo.toml --test review_wrapper review_history_reaches_scripted_reviewer_or_runs_without_it -- --ignored --exact
       - name: Admit the runner-user configuration
         env:
           CALLER_PRIVATE: ${{ toJSON(github.event.repository.private) }}
@@ -138,7 +143,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
     with:
       policy: ${{ toJSON(needs.wrapper-policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.wrapper-runner.outputs.safe-outputs-artifact-id }}
@@ -395,7 +400,7 @@ jobs:
       # Its post step runs after the job's last step and fails the job if
       # a route is open.
       - name: The JavaScript action main and post steps are confined
-        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24
+        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26
 
   # The runner's Worker, exempt from the runner-read rule, still ends the
   # process confined left running, and logs so; read as data.

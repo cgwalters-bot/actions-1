@@ -70,6 +70,7 @@ test('opencode or claude with no configuration repository fails in the target jo
 const script = workflow.split('          script: |\n')[1].split(/\n\n|\n {6}- /)[0]
   .split('\n').map(line => line.replace(/^ {12}/, '')).join('\n');
 const AsyncFunction = (async () => {}).constructor;
+const localRequire = createRequire(import.meta.url);
 
 const head = 'a'.repeat(40);
 const basePolicy = `hosts = ["github.com"]
@@ -127,7 +128,7 @@ async function target(env, { pull = false, caller = { private: false, visibility
   const directory = mkdtempSync(join(tmpdir(), 'wrapper-task-'));
   try {
     await new AsyncFunction('core', 'github', 'context', 'process', 'require', script)(
-      core, github, context, { env: { ...environment, RUNNER_TEMP: directory } }, createRequire(import.meta.url));
+      core, github, context, { env: { ...environment, RUNNER_TEMP: directory } }, localRequire);
     assert.equal(Object.hasOwn(outputs, 'task'), false, 'task must never be a step output');
     const path = join(directory, 'task.md');
     assert.equal(existsSync(path), environment.PROFILE !== 'review', 'only non-review profiles write a task artifact');
@@ -499,7 +500,46 @@ test('ordinary review requires explicit pool/head and never falls back to deploy
   assert.equal(outputs.skills, 'false');
   assert.equal(outputs['agent-config-repo'], '');
   assert.equal(outputs.base, 'main');
-  assert.equal(outputs['review-config'], '.agentic-job-source/.github/agentic-job/hosted.toml');
+  assert.equal(outputs.config, '.agentic-job-source/.github/agentic-job/hosted-rust.toml');
+});
+
+test('both wrappers alias the legacy hosted profile without resolving parent components', async () => {
+  const upstream = '.agentic-job-source/.github/agentic-job/hosted';
+  const caller = '.github/agentic-job/hosted.toml';
+  const eventScript = new AsyncFunction('core', 'process', 'require', read('./cgwalters-review.yml')
+    .split('        id: config\n')[1].split('          script: |\n')[1].split('\n\n')[0]);
+  const eventConfig = async CONFIG => {
+    const outputs = {};
+    await eventScript({ setOutput: (key, value) => { outputs[key] = value; } }, { env: { CONFIG } }, localRequire);
+    return outputs.config;
+  };
+  const rust = `${upstream}-rust.toml`;
+  const cases = [
+    [`${upstream}.toml`, rust],
+    [`./${upstream}.toml`, rust],
+    ['.agentic-job-source//.github/./agentic-job///hosted.toml', rust],
+    [caller, caller],
+    [rust, rust],
+    [`${upstream.toUpperCase()}.toml`, `${upstream.toUpperCase()}.toml`],
+    ...[`/${upstream}.toml`, `${upstream}.toml/`, `../${upstream}.toml`, `missing/../${upstream}.toml`,
+      '.agentic-job-source/.github/agentic-job/../agentic-job/hosted.toml',
+      '.agentic-job-source/.github/agentic-job/e2e/../hosted.toml',
+      '.agentic-job-source/.github/agentic-job/missing/../hosted.toml', './own//hosted.toml']
+      .map(config => [config, config]),
+  ];
+  for (const [config, expected] of cases) {
+    assert.equal((await target({ CONFIG: config })).config, expected, config);
+    const pool = { agent: 'opencode', model: 'p/m', config };
+    const poolEnv = { REVIEW_POOLS: JSON.stringify({ openai: pool }) };
+    if (expected === config && config.split('/').some(part => !part || part === '.' || part === '..')) {
+      await assert.rejects(review(poolEnv), /base-owned relative TOML path/);
+    } else {
+      assert.equal((await review(poolEnv)).config, expected, config);
+    }
+    assert.equal(await eventConfig(config), expected, config);
+  }
+  assert.equal((await target({ CONFIG: '' })).config, caller);
+  assert.equal(await eventConfig(''), rust);
 });
 
 test('review binds an open ready PR to base repository/default branch and expected head', async () => {

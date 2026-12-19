@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use yaml_rust2::{Yaml, YamlLoader};
 
 // The review, dispatch and smoke workflows use one release.
-const PIN: &str = "597ef5d517f7141584dad949e29ca3b35b82b212 # v0.6.24";
+const PIN: &str = "43d80b3d609d82764445b43b021fa03c58cc300e # v0.6.26";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
@@ -1362,6 +1362,7 @@ fn admits(event: Event<'_>) -> bool {
         ),
         ("vars.REVIEW_BOT_IDS", Yaml::String(event.ids.into())),
     ]);
+    assert_eq!(source["jobs"]["policy"]["needs"].as_str(), Some("admit"));
     evaluate(source["jobs"]["policy"]["if"].as_str().unwrap(), &context)
 }
 
@@ -1633,7 +1634,6 @@ fn agent_source(text: &str) {
             "The policy call's source repository",
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "./.agentic-job-source/prepare",
-            "The pull request's earlier reviews",
             "Admit the runner-user configuration",
             "Admit shared-runner setup and session settings",
             "Check the tailnet key is this attempt's and unexpired",
@@ -2156,7 +2156,15 @@ fn smoke_source(text: &str) {
         Some("read")
     );
     let smoke = job(&text, "wrapper-runner");
-    includes(smoke, &[&format!("ref: {PIN}")]);
+    includes(
+        smoke,
+        &[
+            &format!("ref: {PIN}"),
+            "AGENTIC_JOB_SOURCE: ${{ github.workspace }}/.agentic-job-source",
+            "AGENTIC_JOB_SMOKE_DIR: ${{ github.workspace }}/.agentic-job",
+            "--test review_wrapper review_history_reaches_scripted_reviewer_or_runs_without_it -- --ignored --exact",
+        ],
+    );
     // The agent job's own sequence, the same lines.
     let agent = host_source(&read(AGENT), "agent");
     let mut previous = None;
@@ -2302,7 +2310,7 @@ fn separate_immutable_host_pin_retains_wrapper_and_smoke_contracts() {
 
 #[test]
 fn review_bounds_scope_forge_tables_to_github() {
-    for file in ["review.toml", "review-command.toml"] {
+    let parse_bounds = |file: &str| {
         let out = Command::new("python3")
             .args([
                 "-c",
@@ -2318,7 +2326,11 @@ fn review_bounds_scope_forge_tables_to_github() {
             "{file}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let bounds = yaml(std::str::from_utf8(&out.stdout).unwrap());
+        yaml(std::str::from_utf8(&out.stdout).unwrap())
+    };
+    for mode in ["review", "review-command"] {
+        let file = format!("{mode}.toml");
+        let bounds = parse_bounds(&file);
         assert!(bounds["outputs"].is_badvalue(), "{file}");
         assert!(bounds["trigger"].is_badvalue(), "{file}");
         assert_eq!(
@@ -2335,40 +2347,344 @@ fn review_bounds_scope_forge_tables_to_github() {
                 .is_empty(),
             "{file}"
         );
+        let mut expected = bounds.into_hash().unwrap();
+        expected.remove(&Yaml::String("repos".into())).unwrap();
+        assert_eq!(
+            parse_bounds(&format!("{mode}-defaults.toml")),
+            Yaml::Hash(expected),
+            "{mode}: shared mode should inherit the caller repository and keep the standalone limits and trigger"
+        );
     }
 }
 
-// Review history as upstream review.yml passes it: only the main review's
-// agent, only with REVIEW_HISTORY, written by the policy binary before
-// secure-host and anything of the agent's runs.
 #[test]
-fn review_history_is_opt_in_and_written_before_the_agent_runs() {
-    let review = read(REVIEW);
-    includes(
-        job(&review, "agent"),
-        &[
-            "review-history: ${{ vars.REVIEW_HISTORY == 'true' && format('{0}', github.event.pull_request.number || github.event.issue.number) || '' }}",
-        ],
+fn event_review_policy_uses_normalized_config() {
+    let source = yaml(&read(REVIEW));
+    let jobs = &source["jobs"];
+    assert_eq!(
+        jobs["policy"]["with"]["config"].as_str(),
+        Some("${{ needs.admit.outputs.config }}")
     );
-    excludes(job(&review, "prose-agent"), &["review-history"]);
-    let agent = read(AGENT);
-    let source = yaml(&agent);
-    let input = &source["on"]["workflow_call"]["inputs"]["review-history"];
-    assert_eq!(input["type"].as_str(), Some("string"));
-    assert_eq!(input["default"].as_str(), Some(""));
-    let order = [
-        "uses: ./.agentic-job-source/prepare",
-        "if: ${{ inputs.review-history != '' }}",
-        "PULL: ${{ inputs.review-history }}",
-        "agentic-job review history --output .agentic-job/review-history.json ||",
-        "uses: cgwalters-forge/actions/secure-host@",
-        "uses: ./.agentic-job-source/run",
-    ];
-    let positions: Vec<_> = order
+    assert_eq!(
+        jobs["admit"]["outputs"]["config"].as_str(),
+        Some("${{ steps.config.outputs.config }}")
+    );
+    let step = jobs["admit"]["steps"]
+        .as_vec()
+        .unwrap()
         .iter()
-        .map(|part| agent.find(part).unwrap_or_else(|| panic!("missing {part}")))
+        .find(|step| step["id"].as_str() == Some("config"))
+        .unwrap();
+    assert_eq!(
+        step["env"]["CONFIG"].as_str(),
+        Some("${{ vars.AGENT_CONFIG }}")
+    );
+}
+
+#[test]
+fn review_history_is_opt_in_for_code_review_only() {
+    let review = read(REVIEW);
+    let jobs = &yaml(&review)["jobs"];
+    let input = jobs["agent"]["with"]["review-history"].as_str().unwrap();
+    assert!(jobs["prose-agent"]["with"]["review-history"].is_badvalue());
+    for (enabled, expected) in [("false", ""), ("true", "7")] {
+        for event in ["pull_request", "issue"] {
+            let ctx = BTreeMap::from([
+                ("vars.REVIEW_HISTORY", Yaml::String(enabled.into())),
+                (
+                    if event == "issue" {
+                        "github.event.issue.number"
+                    } else {
+                        "github.event.pull_request.number"
+                    },
+                    Yaml::Integer(7),
+                ),
+            ]);
+            assert_eq!(resolve_input(input, &ctx), expected);
+        }
+    }
+}
+
+fn resolve_input(source: &str, context: &BTreeMap<&str, Yaml>) -> String {
+    let expr = source
+        .strip_prefix("${{")
+        .unwrap()
+        .strip_suffix("}}")
+        .unwrap();
+    string(&value(expr, context))
+}
+
+// Run the pinned composite steps with a local history collector double and
+// a real `run` of the prepared binary. The agent only sees fixture data.
+#[test]
+#[ignore = "requires the pinned source and prepared wrapper smoke artifacts"]
+fn review_history_reaches_scripted_reviewer_or_runs_without_it() {
+    use serde_json::{Value, json};
+    use std::os::unix::fs::PermissionsExt;
+
+    let checkout = std::env::var_os("AGENTIC_JOB_SOURCE").unwrap();
+    let action = |path: &str| {
+        let pin = PIN.split_once(' ').unwrap().0;
+        let out = Command::new("git")
+            .current_dir(&checkout)
+            .args(["show", &format!("{pin}:{path}/action.yml")])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        yaml(std::str::from_utf8(&out.stdout).unwrap())
+    };
+    let prepare = action("prepare");
+    let run = action("run");
+    let step = |doc: &Yaml, id| {
+        doc["runs"]["steps"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"].as_str() == Some(id))
+            .unwrap()
+            .clone()
+    };
+    let collect = step(&prepare, "history");
+    let reviewer = step(&run, "run");
+    let wrapper = yaml(&read(AGENT));
+    let steps: Vec<_> = wrapper["jobs"]["agent"]["steps"]
+        .as_vec()
+        .unwrap()
+        .iter()
+        .filter(|s| {
+            matches!(
+                s["uses"].as_str(),
+                Some("./.agentic-job-source/prepare" | "./.agentic-job-source/run")
+            )
+        })
         .collect();
-    assert!(positions.is_sorted(), "{order:?}");
+    let [prepare_call, run_call] = steps.as_slice() else {
+        panic!("expected prepare and run")
+    };
+    let prepare_id = prepare_call["id"].as_str().unwrap();
+    let path_expr = format!("steps.{prepare_id}.outputs.review-history-file");
+
+    let prepared = PathBuf::from(std::env::var_os("AGENTIC_JOB_SMOKE_DIR").unwrap());
+    let fixture = tempfile::tempdir().unwrap();
+    let fixture = fixture.path();
+    let path = format!("{}:/usr/bin:/bin", fixture.display());
+    let checked = |cmd: &mut Command| {
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{cmd:?}: {}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    for name in ["agentic-job", "fake-agent"] {
+        fs::copy(prepared.join(name), fixture.join(name)).unwrap();
+        fs::set_permissions(fixture.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let config = fixture.join("config.toml");
+    fs::write(
+        &config,
+        checked(
+            Command::new(fixture.join("agentic-job"))
+                .env_clear()
+                .args(["config", "--no-script", "--from"])
+                .arg(prepared.join("config.toml"))
+                .args([
+                    "--string",
+                    "host.isolation=external",
+                    "--string",
+                    &format!("host.env.PATH={path}"),
+                    "--boolean",
+                    "egress.write-policy=false",
+                    "--boolean",
+                    "egress.proxy=false",
+                ]),
+        ),
+    )
+    .unwrap();
+    let repo = fixture.join("repo");
+    let mut policy: Value =
+        serde_json::from_slice(&fs::read(prepared.join("policy.json")).unwrap()).unwrap();
+    let mut git = Command::new("git");
+    git.env_clear().env("PATH", &path).current_dir(fixture);
+    checked(git.args(["init", "-qb", policy["base"].as_str().unwrap(), "repo"]));
+    let git = |args: &[&str]| {
+        checked(
+            Command::new("git")
+                .env_clear()
+                .env("PATH", &path)
+                .current_dir(&repo)
+                .args(args),
+        )
+    };
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Review fixture",
+    ]);
+    let head = String::from_utf8(git(&["rev-parse", "HEAD"])).unwrap();
+    let head = head.trim();
+    policy["clone_url"] = json!(format!("file://{}", repo.display()));
+    let history = json!({"reviews": [{"body": "Earlier review"}], "conversation": []});
+    let history_file = fixture.join("history.json");
+    fs::write(&history_file, history.to_string()).unwrap();
+
+    for (pull, fail, expect_history) in [("7", "no", true), ("7", "yes", false), ("", "no", false)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let bin = dir.join("agentic-job");
+        fs::write(
+            dir.join("run.json"),
+            json!({"review_head": head}).to_string(),
+        )
+        .unwrap();
+        fs::write(dir.join("policy.json"), policy.to_string()).unwrap();
+        fs::write(dir.join("meta.json"), r#"{"run_id":7,"run_attempt":1}"#).unwrap();
+        fs::write(dir.join("task.md"), "Review the local fixture.\n").unwrap();
+        let home = dir.join("home");
+        let script = home.join(".config/fake-agent");
+        fs::create_dir_all(&script).unwrap();
+        fs::write(
+            script.join("demo.json"),
+            json!([
+                {"execute": {"title": "Redaction control", "command":
+                    "printf 'redaction trial: gh%s_%s\\n' p FAKEREDACTIONCANARY0123456789abcdef"}},
+                {"execute": {"title": "Read review history", "command":
+                    "set -eu; for file in ~/../out/work/review-context.*/review-history.json; do \
+                     if test -f \"$file\"; then cp \"$file\" ~/seen.json; fi; done; touch ~/inspected"}},
+                {"write": {"title": "Hand back", "path": "{home}/out/safe-outputs.jsonl",
+                    "content": "{\"type\":\"noop\",\"message\":\"Scripted review fixture.\"}\n"}},
+                {"write": {"title": "Report", "path": "{home}/out/outcome.json",
+                    "content": "{\"summary\":\"Scripted review completed.\",\"tests\":[]}"}}
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            &bin,
+            r#"#!/bin/bash
+set -eu
+if [[ $1 == review ]]; then
+  [[ $2 == history && $3 == --output && $PULL == 7 && $HEAD_SHA == "$FIXTURE_HEAD" ]]
+  cp "$FIXTURE_HISTORY" "$4"
+  [[ $FAIL == no ]]
+  exit
+fi
+if [[ $2 == --help ]]; then exec "$REAL_AGENTIC_JOB" "$@"; fi
+exec "$REAL_AGENTIC_JOB" "$@" --config "$FIXTURE_CONFIG" --allow-writable-config
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        let execute = |step: &Yaml, context| {
+            let out_file = dir.join("output");
+            fs::write(&out_file, "").unwrap();
+            let env = step["env"].as_hash().unwrap().iter().map(|(key, expr)| {
+                (
+                    key.as_str().unwrap(),
+                    resolve_input(expr.as_str().unwrap(), &context),
+                )
+            });
+            let output = Command::new("bash")
+                .args(["-e", "-o", "pipefail", "-c", step["run"].as_str().unwrap()])
+                .current_dir(dir)
+                .env_clear()
+                .env("PATH", format!("{}:{path}", dir.display()))
+                .env("GITHUB_REPOSITORY", "caller/repo")
+                .env("RUNNER_TEMP", dir)
+                .env("FAIL", fail)
+                .env("FIXTURE_HEAD", head)
+                .env("FIXTURE_HISTORY", &history_file)
+                .env("FIXTURE_CONFIG", &config)
+                .env("REAL_AGENTIC_JOB", fixture.join("agentic-job"))
+                .env("GITHUB_OUTPUT", &out_file)
+                .env("GITHUB_STEP_SUMMARY", dir.join("step-summary"))
+                .envs(env)
+                .output()
+                .unwrap();
+            let log = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(output.status.success(), "{log}");
+            (fs::read_to_string(out_file).unwrap(), log)
+        };
+        let requested = resolve_input(
+            prepare_call["with"]["review-history"].as_str().unwrap(),
+            &BTreeMap::from([("inputs.review-history", Yaml::String(pull.into()))]),
+        );
+        let (collected, _) = execute(
+            &collect,
+            BTreeMap::from([
+                ("inputs.job-dir", Yaml::String(dir.to_str().unwrap().into())),
+                ("inputs.review-history", Yaml::String(requested)),
+            ]),
+        );
+        let path = resolve_input(
+            prepare["outputs"]["review-history-file"]["value"]
+                .as_str()
+                .unwrap(),
+            &BTreeMap::from([(
+                "steps.history.outputs.file",
+                Yaml::String(
+                    collected
+                        .trim_end()
+                        .strip_prefix("file=")
+                        .unwrap_or_default()
+                        .into(),
+                ),
+            )]),
+        );
+        let forwarded = resolve_input(
+            run_call["with"]["review-history-file"].as_str().unwrap(),
+            &BTreeMap::from([(path_expr.as_str(), Yaml::String(path))]),
+        );
+        let (result, log) = execute(
+            &reviewer,
+            BTreeMap::from([
+                ("inputs.job-dir", Yaml::String(dir.to_str().unwrap().into())),
+                ("inputs.runner-gate", Yaml::String("false".into())),
+                (
+                    "inputs.runner-home",
+                    Yaml::String(home.to_str().unwrap().into()),
+                ),
+                (
+                    "steps.settings.outputs.review_head",
+                    Yaml::String(head.into()),
+                ),
+                (
+                    "steps.settings.outputs.review_target",
+                    Yaml::String("7".into()),
+                ),
+                ("inputs.review-history-file", Yaml::String(forwarded)),
+            ]),
+        );
+        assert!(
+            result.lines().any(|line| line == "exit=0"),
+            "{result}\n{log}"
+        );
+        assert!(
+            home.join("inspected").exists(),
+            "the scripted agent did not inspect history"
+        );
+        let seen = home.join("seen.json");
+        if expect_history {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(seen).unwrap()).unwrap(),
+                history
+            );
+        } else {
+            assert!(!seen.exists());
+        }
+    }
 }
 
 #[test]
