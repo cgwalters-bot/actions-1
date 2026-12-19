@@ -64,7 +64,7 @@ jobs:
       event: true
       review: true
       # Tracker's workflow/review.md at this commit, then the caller's.
-      review-shared-task: cgwalters-forge/tracker@b56f9b0bf873ef671411aed3a0ae94a9178b1a2d
+      review-shared-task: cgwalters-forge/tracker@2f03b609a4a73d48b796870f95346710b86b3c0a
       review-task: workflow/review.md
       task: ''
       kind: analysis
