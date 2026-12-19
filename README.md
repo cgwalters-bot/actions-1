@@ -371,9 +371,9 @@ enables no caller, settings, credentials, admission or live dispatch.
 ### Secondary pull requests
 
 The wrappers need no secondary-specific input. Policy, check and apply all
-pin agentic-job v0.6.24; its
-[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/597ef5d517f7141584dad949e29ca3b35b82b212/docs/workflow.md)
-and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/597ef5d517f7141584dad949e29ca3b35b82b212/docs/safe-outputs.md)
+pin agentic-job v0.6.26; its
+[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/43d80b3d609d82764445b43b021fa03c58cc300e/docs/workflow.md)
+and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/43d80b3d609d82764445b43b021fa03c58cc300e/docs/safe-outputs.md)
 govern this feature, not the older v0.6.11 release plan.
 
 The concrete threat is an agent redirecting a privileged write to another
@@ -463,7 +463,8 @@ wrapper's inference URL and audience. It has **no inputs**. Repository/organizat
 `AGENT_CONFIG_PATH` select owner-controlled configuration. Set the last
 two for agents needing external configuration; there is no hard-coded
 configuration repository. `AGENT_CONFIG` otherwise uses the pinned
-agentic-job hosted configuration. `AGENTIC_JOB_TAILSCALE_OAUTH_CLIENT_ID`
+agentic-job `hosted-rust.toml` configuration, which adds Rust tools only for
+agentic-job's own repository. `AGENTIC_JOB_TAILSCALE_OAUTH_CLIENT_ID`
 and `AGENTIC_JOB_TAILSCALE_TAGS`, read by both wrappers, are the tailnet
 login of an organization that [tailnets.json](tailscale/tailnets.json)
 doesn't list. When set, they also replace a listed organization's entry. Either
@@ -480,15 +481,19 @@ uses: cgwalters-forge/actions/.github/workflows/cgwalters-review.yml@<full-wrapp
 
 Keep that caller's six permission grants. Optional `SAFE_OUTPUTS_PAT` is
 forwarded explicitly, only to apply; it never reaches the agent or the real
-review submission. Keep `workflow/review.toml` and
-`workflow/review-command.toml` and a nonblank `workflow/review.md` on the
-caller's trusted base. Policy fetches
+review submission. Keep `workflow/review.toml`, `workflow/review-command.toml`
+and `workflow/review.md` on the caller's trusted base. Policy fetches
 [tracker's pinned `workflow/review.md`](https://github.com/cgwalters-forge/tracker/blob/2f03b609a4a73d48b796870f95346710b86b3c0a/workflow/review.md)
-and appends the caller's; the pin is in the reviewed wrapper code. An
-unmigrated caller's full task still renders after the shared one. To migrate,
+and appends the caller's `workflow/review.md`; the pin is in the
+reviewed wrapper code. An unmigrated caller's full task still renders after
+the shared one. To migrate,
 trim the caller's `workflow/review.md` to its merge policy and
 repository-specific checks, as in
 [this repository's task](workflow/review.md).
+
+The shared bounds for [automatic reviews](workflow/review-defaults.toml) and
+[`/review`](workflow/review-command-defaults.toml) scope reviews to the calling
+repository. The wrapper doesn't consume these files yet.
 
 Automatic reviews admit non-draft owner/member/collaborator PRs, preserving
 upstream's association rule for all authors. Otherwise-unassociated bots wait
@@ -517,7 +522,7 @@ them into the verdict comment. The policy call requests them with
 more, as [this repository's](workflow/review.toml) do; with older bounds the
 policy job refuses every review. `REVIEW_HISTORY=true` gives the agent the
 pull request's earlier reviews as untrusted data
-([upstream](https://github.com/cgwalters-forge/agentic-job/blob/597ef5d517f7141584dad949e29ca3b35b82b212/docs/review.md#review-history)).
+([upstream](https://github.com/cgwalters-forge/agentic-job/blob/43d80b3d609d82764445b43b021fa03c58cc300e/docs/review.md#review-history)).
 The shared task describes both inline findings and review history.
 
 Keep approval requirements separate from workflow completion. Do not enroll
@@ -526,8 +531,8 @@ admission skips a head, policy refuses it, or the verdict asks for changes.
 Keep one automatic review caller per repository so that a second launcher
 does not cancel an in-progress review of the same pull request.
 
-For a new repository in this organization, put the review caller and the
-three `workflow/review*` files in its **initial commit**, and set the
+For a new repository in this organization, put the review caller and its two
+bounds files in its **initial commit**, along with any task additions. Set the
 variables above (copy them from an onboarded repository such as tracker)
 and Actions' permission to approve pull requests when you create it. The
 organization's ruleset requires an approving review on `main` and has no
@@ -569,7 +574,7 @@ its review kind uses separate literal commit-pinned steps.
 ### Advisory prose (default off)
 
 The independent `prose-*` chain in the review wrapper uses agentic-job
-**v0.6.23**, commit `597ef5d517f7141584dad949e29ca3b35b82b212`, for policy,
+**v0.6.26**, commit `43d80b3d609d82764445b43b021fa03c58cc300e`, for policy,
 prepare/run, check and apply. Its policy binary, source actions and publishing
 workflows must stay at that one commit. The main verdict composition retains
 its independently matched pins and runner-user setup described above; the
@@ -677,7 +682,7 @@ checklist, stale preparation heads, noop, structured output bounds, immutable
 pins and isolation of the main dependency graph. They do not prove model
 quality, live availability/pricing, broker admission, ephemeral-runner isolation
 or live GitHub publication. Run `node --test workflow/prose.test.mjs` and
-`just test-lint`. Set `AGENTIC_JOB_PROSE_BINARY` to the SHA-256-verified v0.6.23
+`just test-lint`. Set `AGENTIC_JOB_PROSE_BINARY` to the SHA-256-verified v0.6.26
 release binary when running that test file to include the real policy/collect/
 check API fixture. The matching source's `cargo test --locked -p safe-outputs
 advisory` covers publisher stale-head rechecks and bounded publication with fake
@@ -708,8 +713,10 @@ approval. Review dispatch therefore has a closed contract:
   single-word `model` (at most 200 characters, letters/digits and
   `_./:+-`), and optional `config`. Config is a relative TOML path without
   empty, `.` or `..` components; absent uses the pinned helper's
-  `.agentic-job-source/.github/agentic-job/hosted.toml`. A base-owned custom
-  config can name agent configuration repositories and setup. There is
+  `.agentic-job-source/.github/agentic-job/hosted-rust.toml`. A path that
+  normalizes to the legacy upstream `hosted.toml` without a `..` component
+  selects `hosted-rust.toml` too. A base-owned custom config can name
+  agent configuration repositories and setup. There is
   **no AGENT/AGENT_MODEL/AGENT_CONFIG fallback**, nor dispatched agent,
   model, runner, config, endpoint, budget or task override for reviews.
 - The trusted dispatched default-branch SHA owns `workflow/review.toml`,
@@ -765,7 +772,7 @@ legacy removal or rollout is part of this change.
 
 A review run can also classify a draft for agent-board's pass, following
 agentic-job's
-[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/597ef5d517f7141584dad949e29ca3b35b82b212/docs/review.md#draft-classifier-reviews).
+[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/43d80b3d609d82764445b43b021fa03c58cc300e/docs/review.md#draft-classifier-reviews).
 The threat is laundering agent prose, an ordinary review or an implementation
 run into a checked quick classification by attaching the trusted writer job
 name, so this is off unless the caller passes `review-draft-classifier: true`.

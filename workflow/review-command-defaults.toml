@@ -1,0 +1,19 @@
+# /review requires write access, including on fork PRs.
+# Shared mode scopes repos to the caller.
+hosts = ["github.com"]
+bases = ["main"]
+max_outputs = 11
+max_patch_bytes = 1024
+max_patch_files = 1
+
+[github.outputs]
+add_comment = { max = 1 }
+noop = { max = 1 }
+create_pull_request_review_comment = { max = 10 }
+
+[github.trigger]
+events = ["issue_comment"]
+roles = ["admin", "maintain", "write"]
+bots = []
+forks = true
+commands = ["/review"]

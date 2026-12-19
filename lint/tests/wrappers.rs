@@ -323,7 +323,7 @@ fn dispatched_review_keeps_base_policy_and_credential_free_head_access() {
         "review-head: ${{ inputs.kind == 'review' && inputs.head || '' }}",
         "review-task: workflow/review.md",
         "allow: ${{ inputs.kind == 'review' && needs.target.outputs.review-allow",
-        "inputs.kind == 'review' && needs.target.outputs.review-config",
+        "config: ${{ needs.target.outputs.config }}",
         "budget: ${{ inputs.kind == 'review' && '500'",
     ] {
         assert!(policy.contains(required), "policy must retain {required}");
