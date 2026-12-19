@@ -1045,7 +1045,7 @@ commands = ["/review"]"#,
 // renders after the shared one.
 #[test]
 fn code_reviews_share_a_pinned_task() {
-    const SHARED: &str = "cgwalters-forge/tracker@b56f9b0bf873ef671411aed3a0ae94a9178b1a2d";
+    const SHARED: &str = "cgwalters-forge/tracker@2f03b609a4a73d48b796870f95346710b86b3c0a";
     const TASK: &str = "workflow/review.md";
     for (wrapper, shared) in [
         (REVIEW, SHARED.to_string()),

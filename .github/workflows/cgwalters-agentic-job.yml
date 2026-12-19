@@ -679,7 +679,7 @@ jobs:
       review-draft-classifier: ${{ inputs.kind == 'review' && inputs.review-draft-classifier }}
       # Tracker's workflow/review.md at this commit, then the caller's. A
       # classifier takes the caller's alone, as policy requires.
-      review-shared-task: ${{ inputs.kind == 'review' && !inputs.review-draft-classifier && 'cgwalters-forge/tracker@b56f9b0bf873ef671411aed3a0ae94a9178b1a2d' || '' }}
+      review-shared-task: ${{ inputs.kind == 'review' && !inputs.review-draft-classifier && 'cgwalters-forge/tracker@2f03b609a4a73d48b796870f95346710b86b3c0a' || '' }}
       review-task: workflow/review.md
       # The pull request a fix pushes to: policy reads its branch and head.
       push-item: ${{ inputs.kind == 'fix' && inputs.item || '' }}

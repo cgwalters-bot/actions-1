@@ -483,7 +483,7 @@ forwarded explicitly, only to apply; it never reaches the agent or the real
 review submission. Keep `workflow/review.toml` and
 `workflow/review-command.toml` and a nonblank `workflow/review.md` on the
 caller's trusted base. Policy fetches
-[tracker's pinned `workflow/review.md`](https://github.com/cgwalters-forge/tracker/blob/b56f9b0bf873ef671411aed3a0ae94a9178b1a2d/workflow/review.md)
+[tracker's pinned `workflow/review.md`](https://github.com/cgwalters-forge/tracker/blob/2f03b609a4a73d48b796870f95346710b86b3c0a/workflow/review.md)
 and appends the caller's; the pin is in the reviewed wrapper code. An
 unmigrated caller's full task still renders after the shared one. To migrate,
 trim the caller's `workflow/review.md` to its merge policy and
