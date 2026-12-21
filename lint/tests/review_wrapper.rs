@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -2309,51 +2309,129 @@ fn separate_immutable_host_pin_retains_wrapper_and_smoke_contracts() {
 }
 
 #[test]
-fn review_bounds_scope_forge_tables_to_github() {
-    let parse_bounds = |file: &str| {
-        let out = Command::new("python3")
-            .args([
-                "-c",
-                "import json, sys, tomllib; print(json.dumps(tomllib.load(sys.stdin.buffer)))",
-            ])
-            .stdin(Stdio::from(
-                fs::File::open(root().join("workflow").join(file)).unwrap(),
-            ))
+#[ignore = "requires AGENTIC_JOB_POLICY_BINARY pointing to the pinned policy binary"]
+fn shared_review_bounds_scope_policy_and_authorize_commands() {
+    use serde_json::{Value, json};
+
+    let binary = PathBuf::from(std::env::var_os("AGENTIC_JOB_POLICY_BINARY").unwrap())
+        .canonicalize()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(&binary)
+            .args(args)
+            .current_dir(dir.path())
+            .env_remove("GH_TOKEN")
+            .env_remove("GITHUB_TOKEN")
             .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{file}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        yaml(std::str::from_utf8(&out.stdout).unwrap())
+            .unwrap()
     };
-    for mode in ["review", "review-command"] {
-        let file = format!("{mode}.toml");
-        let bounds = parse_bounds(&file);
-        assert!(bounds["outputs"].is_badvalue(), "{file}");
-        assert!(bounds["trigger"].is_badvalue(), "{file}");
+    let version = cli(&["--version"]);
+    assert!(version.status.success(), "{version:?}");
+    let (_, tag) = PIN.split_once(" # v").unwrap();
+    assert_eq!(version.stdout, format!("agentic-job {tag}\n").as_bytes());
+
+    let caller = "example/caller";
+    let wrapper = yaml(&read(REVIEW));
+    let outputs = wrapper["jobs"]["policy"]["with"]["outputs"]
+        .as_str()
+        .unwrap();
+    for mode in ["review-defaults", "review-command-defaults"] {
+        let bounds = root().join(format!("workflow/{mode}.toml"));
+        for repo in [caller, "example/other"] {
+            let policy = cli(&[
+                "policy",
+                "--allow",
+                bounds.to_str().unwrap(),
+                "--shared-bounds",
+                "--tighten-only",
+                "--calling-repo",
+                caller,
+                "--repo",
+                repo,
+                "--clone-url",
+                &format!("https://github.com/{repo}"),
+                "--base",
+                "main",
+                "--kind",
+                "analysis",
+                "--outputs",
+                outputs,
+                "--max-outputs",
+                "max",
+            ]);
+            if repo == caller {
+                assert!(policy.status.success(), "{mode}: {policy:?}");
+                let policy: Value = serde_json::from_slice(&policy.stdout).unwrap();
+                assert_eq!(policy["max_outputs"], 11, "{mode}");
+            } else {
+                let error = String::from_utf8_lossy(&policy.stderr);
+                assert!(
+                    !policy.status.success() && error.contains("is not within the bounds"),
+                    "{mode}: {error}"
+                );
+            }
+        }
+    }
+
+    let write_json =
+        |name, value: Value| fs::write(dir.path().join(name), value.to_string()).unwrap();
+    write_json(
+        "pull.json",
+        json!({"number": 7, "state": "open", "base": {"ref": "main", "repo": {"full_name": caller}},
+        "head": {"sha": "a".repeat(40), "repo": {"id": 101, "full_name": "example/fork"}}}),
+    );
+    let bounds = root().join("workflow/review-command-defaults.toml");
+    for (role, body, refusal) in [
+        ("write", "/review", None),
+        ("read", "/review", Some("has the role \"read\"")),
+        (
+            "write",
+            "/review-other",
+            Some("is not one of the bounds' commands"),
+        ),
+    ] {
+        write_json(
+            "permission.json",
+            json!({"permission": role, "user": {"login": "alice"}}),
+        );
+        write_json(
+            "event.json",
+            json!({"action": "created", "repository": {"id": 100, "full_name": caller},
+            "issue": {"number": 7, "pull_request": {}},
+            "sender": {"login": "alice", "type": "User"},
+            "comment": {"id": 42, "body": body, "user": {"login": "alice", "type": "User"}}}),
+        );
+        let decision = cli(&[
+            "event",
+            "--allow",
+            bounds.to_str().unwrap(),
+            "--shared-bounds",
+            "--tighten-only",
+            "--event-name",
+            "issue_comment",
+            "--event",
+            "event.json",
+            "--actor",
+            "alice",
+            "--repository",
+            caller,
+            "--actor-permission",
+            "permission.json",
+            "--pull-request",
+            "pull.json",
+            "--out",
+            "decision",
+        ]);
         assert_eq!(
-            bounds["github"]["outputs"],
-            yaml(
-                r#"{"add_comment":{"max":1},"noop":{"max":1},"create_pull_request_review_comment":{"max":10}}"#
-            ),
-            "{file}"
+            decision.status.code(),
+            Some(i32::from(refusal.is_some())),
+            "{role} {body}: {decision:?}"
         );
-        assert!(
-            !bounds["github"]["trigger"]["events"]
-                .as_vec()
-                .unwrap()
-                .is_empty(),
-            "{file}"
-        );
-        let mut expected = bounds.into_hash().unwrap();
-        expected.remove(&Yaml::String("repos".into())).unwrap();
-        assert_eq!(
-            parse_bounds(&format!("{mode}-defaults.toml")),
-            Yaml::Hash(expected),
-            "{mode}: shared mode should inherit the caller repository and keep the standalone limits and trigger"
-        );
+        if let Some(reason) = refusal {
+            let error = String::from_utf8_lossy(&decision.stderr);
+            assert!(error.contains(reason), "{role} {body}: {error}");
+        }
     }
 }
 
@@ -2534,6 +2612,9 @@ fn review_history_reaches_scripted_reviewer_or_runs_without_it() {
     let history = json!({"reviews": [{"body": "Earlier review"}], "conversation": []});
     let history_file = fixture.join("history.json");
     fs::write(&history_file, history.to_string()).unwrap();
+    // The pinned runner requires fake-agent runs to exercise redaction.
+    // Put the canary in the report so we can check the exact published value.
+    let canary = ["gh", "p_", "FAKEREDACTIONCANARY0123456789abcdef"].concat();
 
     for (pull, fail, expect_history) in [("7", "no", true), ("7", "yes", false), ("", "no", false)]
     {
@@ -2554,15 +2635,13 @@ fn review_history_reaches_scripted_reviewer_or_runs_without_it() {
         fs::write(
             script.join("demo.json"),
             json!([
-                {"execute": {"title": "Redaction control", "command":
-                    "printf 'redaction trial: gh%s_%s\\n' p FAKEREDACTIONCANARY0123456789abcdef"}},
                 {"execute": {"title": "Read review history", "command":
                     "set -eu; for file in ~/../out/work/review-context.*/review-history.json; do \
                      if test -f \"$file\"; then cp \"$file\" ~/seen.json; fi; done; touch ~/inspected"}},
                 {"write": {"title": "Hand back", "path": "{home}/out/safe-outputs.jsonl",
                     "content": "{\"type\":\"noop\",\"message\":\"Scripted review fixture.\"}\n"}},
                 {"write": {"title": "Report", "path": "{home}/out/outcome.json",
-                    "content": "{\"summary\":\"Scripted review completed.\",\"tests\":[]}"}}
+                    "content": json!({"summary": format!("Redaction trial: {canary}"), "tests": []}).to_string()}}
             ])
             .to_string(),
         )
@@ -2671,6 +2750,9 @@ exec "$REAL_AGENTIC_JOB" "$@" --config "$FIXTURE_CONFIG" --allow-writable-config
             result.lines().any(|line| line == "exit=0"),
             "{result}\n{log}"
         );
+        let outcome: Value =
+            serde_json::from_slice(&fs::read(dir.join("out/run/outcome.json")).unwrap()).unwrap();
+        assert_eq!(outcome["summary"], "Redaction trial: [REDACTED]");
         assert!(
             home.join("inspected").exists(),
             "the scripted agent did not inspect history"
