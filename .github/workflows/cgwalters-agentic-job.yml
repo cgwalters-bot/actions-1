@@ -100,7 +100,7 @@ on:
         type: boolean
         default: false
       config:
-        description: "The caller's runner configuration file; empty: the variable AGENT_CONFIG, else .github/agentic-job/hosted.toml. .agentic-job-source/.github/agentic-job/hosted.toml is agentic-job's own at the commit policy ran"
+        description: "The caller's runner configuration file; empty: AGENT_CONFIG, else the caller's .github/agentic-job/hosted.toml. For the pinned agentic-job config, use .agentic-job-source/.github/agentic-job/hosted-rust.toml; the same upstream path ending in hosted.toml is a legacy alias."
         type: string
         default: ""
       skills:

@@ -481,8 +481,8 @@ uses: cgwalters-forge/actions/.github/workflows/cgwalters-review.yml@<full-wrapp
 
 Keep that caller's six permission grants. Optional `SAFE_OUTPUTS_PAT` is
 forwarded explicitly, only to apply; it never reaches the agent or the real
-review submission. Keep `workflow/review.toml`, `workflow/review-command.toml`
-and `workflow/review.md` on the caller's trusted base. Policy fetches
+review submission. The caller must keep `workflow/review.md` on its trusted
+base. Policy fetches
 [tracker's pinned `workflow/review.md`](https://github.com/cgwalters-forge/tracker/blob/2f03b609a4a73d48b796870f95346710b86b3c0a/workflow/review.md)
 and appends the caller's `workflow/review.md`; the pin is in the
 reviewed wrapper code. An unmigrated caller's full task still renders after
@@ -516,8 +516,7 @@ Beside its verdict the agent may return up to ten inline findings
 (`create_pull_request_review_comment`), which check holds to the pull request:
 a submitted review carries them as its line comments, otherwise apply folds
 them into the verdict comment. The policy call requests them with
-`max-outputs: 11`, so the caller's `workflow/review.toml` and
-`workflow/review-command.toml` must list
+`max-outputs: 11`, so both caller bounds files must list
 `create_pull_request_review_comment = { max = 10 }` and `max_outputs = 11` or
 more, as [this repository's](workflow/review.toml) do; with older bounds the
 policy job refuses every review. `REVIEW_HISTORY=true` gives the agent the
@@ -531,8 +530,10 @@ admission skips a head, policy refuses it, or the verdict asks for changes.
 Keep one automatic review caller per repository so that a second launcher
 does not cancel an in-progress review of the same pull request.
 
-For a new repository in this organization, put the review caller and its two
-bounds files in its **initial commit**, along with any task additions. Set the
+For a new repository in this organization, put the review caller and its
+bounds files (`workflow/review.toml` and `workflow/review-command.toml`) and
+its task (`workflow/review.md`) in its **initial commit**. Keep those files on
+the trusted base. Set the
 variables above (copy them from an onboarded repository such as tracker)
 and Actions' permission to approve pull requests when you create it. The
 organization's ruleset requires an approving review on `main` and has no
@@ -719,10 +720,9 @@ approval. Review dispatch therefore has a closed contract:
   agent configuration repositories and setup. There is
   **no AGENT/AGENT_MODEL/AGENT_CONFIG fallback**, nor dispatched agent,
   model, runner, config, endpoint, budget or task override for reviews.
-- The trusted dispatched default-branch SHA owns `workflow/review.toml`,
-  `workflow/review-command.toml`, `workflow/review.md` and the selected
-  config. Policy appends that task to the same pinned shared task as event
-  reviews.
+- The trusted dispatched default-branch SHA owns the same bounds and required
+  `workflow/review.md` as event reviews, as well as the selected config.
+  Policy appends the caller's task to the same pinned shared task.
   Admission accepts the shipped TOML subset: one-line JSON string arrays
   for `hosts`, `repos`, `bases` and trigger lists; a boolean `forks`;
   no duplicate admission keys or unknown trigger keys. Other policy/output

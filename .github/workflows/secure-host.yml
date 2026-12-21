@@ -83,6 +83,10 @@ jobs:
           AGENTIC_JOB_SOURCE: ${{ github.workspace }}/.agentic-job-source
           AGENTIC_JOB_SMOKE_DIR: ${{ github.workspace }}/.agentic-job
         run: cargo test --locked --manifest-path lint/Cargo.toml --test review_wrapper review_history_reaches_scripted_reviewer_or_runs_without_it -- --ignored --exact
+      - name: Test shared review bounds against the pinned binary
+        env:
+          AGENTIC_JOB_POLICY_BINARY: /usr/local/bin/agentic-job
+        run: cargo test --locked --manifest-path lint/Cargo.toml --test review_wrapper shared_review_bounds_scope_policy_and_authorize_commands -- --ignored --exact
       - name: Admit the runner-user configuration
         env:
           CALLER_PRIVATE: ${{ toJSON(github.event.repository.private) }}
