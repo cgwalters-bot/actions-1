@@ -8,7 +8,7 @@ use std::process::Command;
 use yaml_rust2::{Yaml, YamlLoader};
 
 // The review, dispatch and smoke workflows use one release.
-const PIN: &str = "fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28";
+const PIN: &str = "362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
@@ -1606,9 +1606,9 @@ fn agent_source(text: &str) {
             "head.ref",
             "secrets: inherit",
             "id-token:",
-            "vars.",
         ],
     );
+    assert_eq!(captures(&text, "vars."), ["SECURITY_OPENPGP_CERT }}"]);
     let source = yaml(&text);
     let steps: Vec<_> = source["jobs"]["agent"]["steps"]
         .as_vec()
@@ -2253,6 +2253,24 @@ fn smoke_source(text: &str) {
             "issues: write",
         ],
     );
+}
+
+#[test]
+fn run_actions_forward_the_organization_security_certificate() {
+    for (file, name) in [(AGENT, "agent"), (SMOKE, "wrapper-runner")] {
+        let source = yaml(&read(file));
+        let run = source["jobs"][name]["steps"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .find(|step| step["uses"].as_str() == Some("./.agentic-job-source/run"))
+            .expect("pinned run action");
+        assert_eq!(
+            run["with"]["security-openpgp-cert"].as_str(),
+            Some("${{ vars.SECURITY_OPENPGP_CERT }}"),
+            "{file}: {name}"
+        );
+    }
 }
 
 #[test]

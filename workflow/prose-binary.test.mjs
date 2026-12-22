@@ -1,5 +1,5 @@
 // Optional offline release-contract test:
-// AGENTIC_JOB_PROSE_BINARY=/path/to/verified/v0.6.28 node --test workflow/prose-binary.test.mjs
+// AGENTIC_JOB_PROSE_BINARY=/path/to/verified/v0.6.29 node --test workflow/prose-binary.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,11 +10,11 @@ import { task } from './prose.mjs';
 
 const binary = process.env.AGENTIC_JOB_PROSE_BINARY;
 test('pinned advisory policy with shared bounds: event text stays out of the prose task',
-  { skip: !binary && 'set AGENTIC_JOB_PROSE_BINARY to the verified v0.6.28 binary' }, () => {
+  { skip: !binary && 'set AGENTIC_JOB_PROSE_BINARY to the verified v0.6.29 binary' }, () => {
     const temp = mkdtempSync(join(tmpdir(), 'prose-contract-'));
     const run = args => spawnSync(binary, args, { encoding: 'utf8', timeout: 10000, maxBuffer: 2 * 1024 * 1024 });
     try {
-      assert.equal(run(['--version']).stdout.trim(), 'agentic-job 0.6.28');
+      assert.equal(run(['--version']).stdout.trim(), 'agentic-job 0.6.29');
       // The prose job's host configuration puts the policy binary's copy
       // first on the agent's PATH.
       const path = 'host.env.PATH=/tmp/agentic-job-bin:/usr/local/bin:/usr/bin:/bin';
