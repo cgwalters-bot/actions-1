@@ -181,4 +181,10 @@ runs:
     - name: Prove it
       if: ${{ inputs.check != 'false' }}
       shell: bash
-      run: agentic-job sandbox check
+      run: |
+        agentic-job sandbox check || {
+          status=$?
+          echo 'Listening TCP sockets after sandbox check failure:'
+          ss -ltnp || true
+          exit "$status"
+        }

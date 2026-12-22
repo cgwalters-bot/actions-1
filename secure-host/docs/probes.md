@@ -143,6 +143,10 @@ own.
 It does not see UDP, a listener bound only to an IPv6 link-local
 address, nor services behind the system bus that ask polkit nothing.
 
+When the action's check fails, it logs `ss -ltnp` as the runner's user.
+This shows the listeners still present and any process names visible to
+that user; it does not request privileges or change the check result.
+
 ## The job's work directories
 
 The runner's home is closed, and on the runners we know the job's work
