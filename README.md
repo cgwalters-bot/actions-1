@@ -74,7 +74,7 @@ still select the work and PR target. Issue lookup, status comments, steering
 and hand-back references use `item-repo`. The pinned policy requires it to
 be public and within the caller's `repos` bounds, and check enforces those
 bounds so an agent cannot redirect privileged comments to an unapproved
-repository. It is not supported for `review` or `fix`.
+repository. It is not supported for `review`, `fix` or `analysis`.
 
 An `implement` caller can pass `base: dispatch/implement/agent-run-1` to
 start from a lower PR's branch in the target repository. The caller's `bases`
@@ -315,6 +315,32 @@ jobs:
       SAFE_OUTPUTS_PAT: ${{ secrets.CGWALTERS_BOT_PAT }}
 ```
 
+### Scheduled analysis
+
+Use `kind: analysis` from a `schedule` or a manual `workflow_dispatch` on
+the calling repository's default branch. Pass `repo` and `task`, and omit
+`item` and `item-repo`. All other kinds still require `item`.
+The target repository's checkout starts at `main`; analysis does not accept `base`.
+
+- `allow`: path to the caller's bounds file in the calling repository.
+- `outputs`: required comma-separated safe output types, or `all` for the
+  types the bounds allow. `max-outputs` sets the total cap; omit it or pass
+  `max` to use the bounds' own ceiling.
+- `comment-target`: a fixed issue or PR number, or `*` (the default) to
+  let each `add_comment` name its target within the caller's bounds.
+- `notify`: `none` (the default) disables lifecycle notifications. Use
+  `comment` with a numeric `comment-target` for status updates. The pinned
+  policy needs an event item for reactions. Apply may still report a checked
+  `missing_data` result to a fixed target even with notifications off.
+- `artifact-prefix`: prefix for the task and run artifacts. Use a prefix
+  distinct from every other call in the same workflow run.
+
+These output and notification overrides do not change the other kinds.
+Analysis uses the same register and agent jobs: the agent has no `id-token`.
+The pinned policy and check workflows enforce the caller's bounds before
+apply can use the caller's credential. Analysis does not propose a patch.
+Set `apply-environment` (or `APPLY_ENVIRONMENT`) as for the other applying kinds.
+
 ### Artifact-only research (dormant)
 
 The concrete threat is posting attacker-controlled supervisor requests as the
@@ -390,7 +416,7 @@ Secondary file exemptions must be explicit in that table's
 `unprotected_files`; primary exemptions are not inherited. See the pinned
 contract for the patch/base metadata and run-specific branch requirements.
 
-Dispatch forwards the caller's `allow` (or `fix-allow` for fixes) to policy,
+Issue/PR dispatch forwards the caller's `allow` (or `fix-allow` for fixes) to policy,
 with a total `max-outputs` of **3**, including any secondary request. A
 dispatched review allows only **1** output; the event review wrapper allows
 **11** (below). The caller's `max_outputs` must admit

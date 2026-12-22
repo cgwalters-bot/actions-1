@@ -84,13 +84,14 @@ forks = true`;
 
 async function target(env, { pull = false, caller = { private: false, visibility: 'public', default_branch: 'main' },
   pr = {}, policy = basePolicy, commandPolicy, comments = [], permission = 'write', eventName = 'workflow_dispatch', ref = 'refs/heads/main',
-  allowPolicyRead = true, item = {}, repository = 'caller/repo',
+  allowPolicyRead = true, allowItemRead = true, item = {}, repository = 'caller/repo',
 } = {}) {
   const outputs = {};
   const core = { setOutput: (name, value) => { outputs[name] = value; } };
   // The item is in item-repo (repo by default); a pull request in repo.
   const github = { rest: {
     issues: { get: async ({ owner, repo, issue_number }) => {
+      assert.ok(allowItemRead, 'must not read an item');
       assert.equal(`${owner}/${repo}`, environment.ITEM_REPO || environment.TARGET_REPO);
       return { data: { number: issue_number, title: 't', body: 'b', user: { login: 'item-author' }, author_association: 'MEMBER', ...(pull ? { pull_request: {} } : {}), ...item } };
     }, listComments: async () => ({ data: comments }) },
@@ -154,8 +155,39 @@ test('credential-shaped public item text reaches policy only through the task ar
   assert.doesNotMatch(job('target'), /\n {6}task:|setOutput\('task'/);
   assert.doesNotMatch(job('policy'), /\n {6}task:/);
   // A failed-jobs rerun reuses target's upload; an all-jobs rerun replaces it.
-  assert.match(job('target'), /uses: actions\/upload-artifact@[0-9a-f]{40} # v[^\n]+\n {8}if: \$\{\{ inputs.kind != 'review' \}\}\n {8}with:\n {10}name: dispatch-\$\{\{ inputs.kind \}\}-task\n {10}path: \$\{\{ runner.temp \}\}\/task.md\n {10}retention-days: 1\n {10}if-no-files-found: error\n {10}overwrite: true/);
-  assert.ok(job('policy').includes("task-artifact: ${{ inputs.kind != 'review' && format('dispatch-{0}-task', inputs.kind) || '' }}"));
+  const taskName = "inputs.kind == 'analysis' && format('{0}analysis-task', inputs.artifact-prefix || 'dispatch-analysis-') || format('dispatch-{0}-task', inputs.kind)";
+  assert.ok(job('target').includes(`name: \${{ ${taskName} }}`));
+  assert.match(job('target'), /uses: actions\/upload-artifact@[0-9a-f]{40} # v[^\n]+\n {8}if: \$\{\{ inputs.kind != 'review' \}\}\n {8}with:\n {10}name: [^\n]+\n {10}path: \$\{\{ runner.temp \}\}\/task.md\n {10}retention-days: 1\n {10}if-no-files-found: error\n {10}overwrite: true/);
+  assert.ok(job('policy').includes(`task-artifact: \${{ inputs.kind != 'review' && (${taskName}) || '' }}`));
+  assert.ok(job('policy').includes("artifact-prefix: ${{ inputs.kind == 'analysis' && inputs.artifact-prefix || format('dispatch-{0}-', inputs.kind) }}"));
+});
+
+test('scheduled analysis writes the caller task without looking up an item', async () => {
+  const env = { PROFILE: 'analysis', TARGET_ITEM: '', ANALYSIS_OUTPUTS: 'noop', TASK: 'Report what changed.' };
+  const scheduled = { eventName: 'schedule', allowItemRead: false };
+  const { task, ...outputs } = await target(env, scheduled);
+  assert.match(task, /^Profile: analysis\.[^\n]*\nOperator task:\nReport what changed\.$/);
+  assert.doesNotMatch(task, /<agentic-job-event>/);
+  assert.equal(outputs['item-kind'], undefined);
+  assert.equal(outputs.agent, 'opencode');
+  assert.equal((await target(env, { allowItemRead: false })).task, task);
+  await target({ ...env, ANALYSIS_COMMENT_TARGET: '*', ANALYSIS_NOTIFY: 'none' }, scheduled);
+  await target({ ...env, ANALYSIS_COMMENT_TARGET: '7', ANALYSIS_NOTIFY: 'comment' }, scheduled);
+
+  for (const mixed of [{ TARGET_ITEM: '7' }, { ITEM_REPO: 'source/repo' }]) {
+    await assert.rejects(target({ ...env, ...mixed }, scheduled), /analysis does not accept item or item-repo/);
+  }
+  for (const PROFILE of ['implement', 'triage', 'research', 'session', 'review', 'fix']) {
+    await assert.rejects(target({ PROFILE, TARGET_ITEM: '' }, { allowItemRead: false }), new RegExp(`kind ${PROFILE} requires a positive item number`));
+  }
+  await assert.rejects(target({ ...env, ANALYSIS_OUTPUTS: '' }, scheduled), /analysis requires outputs/);
+  for (const [setting, error] of [
+    [{ ANALYSIS_COMMENT_TARGET: 'abc' }, /comment-target must be/],
+    [{ ANALYSIS_COMMENT_TARGET: '7', ANALYSIS_NOTIFY: 'reaction' }, /reaction requires an event item/],
+    [{ ANALYSIS_COMMENT_TARGET: '*', ANALYSIS_NOTIFY: 'comment' }, /requires a numeric comment-target/],
+  ]) await assert.rejects(target({ ...env, ...setting }, scheduled), error);
+  await assert.rejects(target(env, { ...scheduled, eventName: 'pull_request_target' }), /requires schedule or workflow_dispatch/);
+  await assert.rejects(target(env, { ...scheduled, ref: 'refs/heads/other' }), /on the default branch/);
 });
 
 test('task artifact retains the 64 KiB UTF-8 bound', async () => {
@@ -636,8 +668,7 @@ test('the draft classifier opt-in is default-off, base-owned and for review only
   // Policy gets the opt-in only for a review, and then no shared task.
   assert.ok(job('policy').includes("review-draft-classifier: ${{ inputs.kind == 'review' && inputs.review-draft-classifier }}"));
   assert.match(job('policy'), /review-shared-task: \$\{\{ inputs.kind == 'review' && !inputs.review-draft-classifier && 'cgwalters-forge\/tracker@[0-9a-f]{40}' \|\| '' \}\}/);
-  assert.match(job('policy'), /outputs: \$\{\{ inputs.kind == 'review' && 'add_comment,noop' \|\|/);
-  assert.match(job('policy'), /max-outputs: \$\{\{ inputs.kind == 'review' && '1' \|\| '3' \}\}/);
+  assert.match(job('policy'), /outputs: \$\{\{ inputs.kind == 'analysis' && inputs.outputs \|\| \(inputs.kind == 'review' && 'add_comment,noop' \|\|/);
   // Check gets policy's outputs unchanged.
   assert.ok(job('check').includes('policy: ${{ toJSON(needs.policy.outputs) }}'));
   assert.doesNotMatch(job('check'), /classifier/);
