@@ -473,7 +473,7 @@ fn selected_image_is_inspected_and_setup_uses_its_id() {
 }
 
 #[test]
-fn setup_uses_the_inspected_image_id_and_host_check_is_unchanged() {
+fn setup_uses_the_inspected_image_id() {
     let text = fs::read_to_string(secure_host().join("action.yml")).unwrap();
     let action = YamlLoader::load_from_str(&text).unwrap().remove(0);
     let steps = action["runs"]["steps"].as_vec().unwrap();
@@ -487,7 +487,41 @@ fn setup_uses_the_inspected_image_id_and_host_check_is_unchanged() {
             Some("${{ steps.image.outputs.id }}")
         );
     }
-    assert_eq!(step("Prove it").run.trim(), "agentic-job sandbox check");
+}
+
+#[test]
+fn host_check_logs_tcp_listeners_only_on_failure_and_preserves_status() {
+    for (check_status, ss_status) in [("0", "0"), ("42", "0"), ("42", "1")] {
+        let temp = TempDir::new();
+        fs::create_dir(temp.path("bin")).unwrap();
+        for (name, script) in [
+            (
+                "agentic-job",
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$RUNNER_TEMP/check-args\"\nexit \"$CHECK_STATUS\"\n",
+            ),
+            (
+                "ss",
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$RUNNER_TEMP/ss-args\"\necho 'listener process'\nexit \"$SS_STATUS\"\n",
+            ),
+        ] {
+            let path = temp.write(&format!("bin/{name}"), script);
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = step("Prove it").run(
+            &temp,
+            &[],
+            &[("CHECK_STATUS", check_status), ("SS_STATUS", ss_status)],
+        );
+        assert_eq!(out.status.code(), Some(check_status.parse().unwrap()));
+        assert_eq!(temp.read("check-args").as_deref(), Some("sandbox\ncheck\n"));
+        assert_eq!(temp.read("sudo-args"), None);
+        if check_status == "0" {
+            assert_eq!(temp.read("ss-args"), None);
+        } else {
+            assert_eq!(temp.read("ss-args").as_deref(), Some("-ltnp\n"));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("listener process"));
+        }
+    }
 }
 
 #[test]
