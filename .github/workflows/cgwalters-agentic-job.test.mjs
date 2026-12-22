@@ -84,7 +84,7 @@ forks = true`;
 
 async function target(env, { pull = false, caller = { private: false, visibility: 'public', default_branch: 'main' },
   pr = {}, policy = basePolicy, commandPolicy, comments = [], permission = 'write', eventName = 'workflow_dispatch', ref = 'refs/heads/main',
-  allowPolicyRead = true, item = {},
+  allowPolicyRead = true, item = {}, repository = 'caller/repo',
 } = {}) {
   const outputs = {};
   const core = { setOutput: (name, value) => { outputs[name] = value; } };
@@ -104,7 +104,7 @@ async function target(env, { pull = false, caller = { private: false, visibility
       } };
     } },
     repos: { get: async ({ owner, repo }) => {
-      assert.equal(`${owner}/${repo}`, 'caller/repo');
+      assert.equal(`${owner}/${repo}`, repository);
       return { data: caller };
     }, getContent: async ({ path, ref: policyRef }) => {
       assert.ok(allowPolicyRead, 'rejected target must not reach policy reads');
@@ -115,7 +115,8 @@ async function target(env, { pull = false, caller = { private: false, visibility
       return { data: { type: 'file', encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') } };
     }, getCollaboratorPermissionLevel: async () => ({ data: { permission } }) },
   } };
-  const context = { eventName, ref, sha: 'b'.repeat(40), payload: { repository: caller }, repo: { owner: 'caller', repo: 'repo' } };
+  const [owner, repo] = repository.split('/');
+  const context = { eventName, ref, sha: 'b'.repeat(40), payload: { repository: caller }, repo: { owner, repo } };
   const environment = {
     TARGET_REPO: 'example/repo', TARGET_ITEM: '7', PROFILE: 'implement', BASE: '', TASK: 'Do it.',
     SKILLS: 'false', MAX_REQUESTS: '400', AGENT: 'opencode', AGENT_MODEL: 'p/m', AGENT_RUNNER: '"ubuntu-26.04"',
@@ -579,6 +580,20 @@ test('review admission keeps association, immutable bot id AND base bounds, and 
   assert.equal((await review())['review-allow'], 'workflow/review.toml');
   for (const permission of ['read', 'triage', '']) await assert.rejects(review({}, { pr: outsider, comments, permission }), /not admitted/);
   await assert.rejects(review({}, { pr: outsider, comments: Array(100).fill(comments[0]) }), /history exceeds/);
+});
+
+test('standalone dispatch admits reviews with this repository’s actual bounds files', async () => {
+  const repository = 'cgwalters-forge/actions';
+  const policy = read('../../workflow/review.toml');
+  const commandPolicy = read('../../workflow/review-command.toml');
+  const run = options => review({ TARGET_REPO: repository }, { repository, policy, commandPolicy, ...options });
+  assert.equal((await run())['review-allow'], 'workflow/review.toml');
+  const command = await run({ pr: { author_association: 'CONTRIBUTOR' },
+    comments: [{ body: '/review', user: { type: 'User', login: 'writer' } }] });
+  assert.equal(command['review-allow'], 'workflow/review-command.toml');
+  await assert.rejects(run({ policy: policy.replace(repository, 'other/repo') }), /not admitted/);
+  await assert.rejects(run({ pr: { author_association: 'CONTRIBUTOR' }, permission: 'read',
+    comments: [{ body: '/review', user: { type: 'User', login: 'writer' } }] }), /not admitted/);
 });
 
 test('submission preflight rejects a moved head, closure, draft or changed base', async () => {

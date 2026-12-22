@@ -31,12 +31,12 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     with:
       id: wrapper-smoke
       runner: '"ubuntu-26.04"'
       repo: cgwalters-forge/actions
-      allow: workflow/review.toml
+      allow: workflow/wrapper-smoke.toml
       kind: analysis
       outputs: add_comment,noop
       max-outputs: '1'
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cgwalters-forge/agentic-job
-          ref: d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+          ref: fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
           path: .agentic-job-source
           persist-credentials: false
       - uses: ./.agentic-job-source/prepare
@@ -147,7 +147,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     with:
       policy: ${{ toJSON(needs.wrapper-policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.wrapper-runner.outputs.safe-outputs-artifact-id }}
@@ -360,7 +360,7 @@ jobs:
   # environment, memory and ptrace, a forced core dump of a child of their
   # own, the Worker's environment and dump and its diagnostic sockets, and
   # each must fail; before the action each must work. The control is the
-  # release binary of the image's source, by digest: bump it with the pin.
+  # wrapper release's binary, by digest.
   confined:
     name: Confined run step and JavaScript action main and post steps
     runs-on: ubuntu-26.04
@@ -390,8 +390,8 @@ jobs:
         run: sudo sysctl -q -w kernel.yama.ptrace_scope=0
       - name: Before the lock each route works (control)
         env:
-          URL: https://github.com/cgwalters-forge/agentic-job/releases/download/v0.6.14/secure-host-x86_64-unknown-linux-musl
-          SHA256: 4234907373903754ccacc8b6090c414b43d46329d4162f380626c17fe5322381
+          URL: https://github.com/cgwalters-forge/agentic-job/releases/download/v0.6.28/secure-host-x86_64-unknown-linux-musl
+          SHA256: 098859157253dd141778fb078c9c286fca6a8ff1343b1e45fda119cb467c70f5
         run: |
           bin=$RUNNER_TEMP/secure-host-bin
           curl -fsSL --retry 3 -o "$bin" "$URL"
@@ -404,7 +404,7 @@ jobs:
       # Its post step runs after the job's last step and fails the job if
       # a route is open.
       - name: The JavaScript action main and post steps are confined
-        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
 
   # The runner's Worker, exempt from the runner-read rule, still ends the
   # process confined left running, and logs so; read as data.

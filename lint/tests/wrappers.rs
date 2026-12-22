@@ -668,9 +668,8 @@ fn lock_documented_caller_is_this_one_called_at_main() {
 }
 
 // The review gate: a thin caller of this repository's cgwalters-review.yml,
-// with this repository's copies of the bounds and the task, which that
-// workflow reads from the base branch (agentic-job's docs/review.md,
-// "Another repository").
+// with shared bounds and this repository's base-owned task
+// (agentic-job's docs/review.md, "Another repository").
 //
 // pull_request_target runs with write scopes: safe only while nothing here
 // checks out or runs the head and no secret is handed down. So the caller
@@ -695,6 +694,8 @@ jobs:
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review'))
     uses: ./.github/workflows/cgwalters-review.yml
+    with:
+      shared-review-bounds: true
     permissions:
       contents: read
       issues: read
@@ -976,66 +977,39 @@ fn bounds(name: &str) -> String {
         .join("\n")
 }
 
-fn common(repos: &str) -> String {
-    format!(
-        r#"hosts = ["github.com"]
-repos = {repos}
+const COMMON_REVIEW_BOUNDS: &str = r#"hosts = ["github.com"]
 bases = ["main"]
 max_outputs = 11
 max_patch_bytes = 1024
 max_patch_files = 1
 [github.outputs]
-add_comment = {{ max = 1 }}
-noop = {{ max = 1 }}
-create_pull_request_review_comment = {{ max = 10 }}
-[github.trigger]"#
-    )
-}
-
-/// Whether REPOS is a list of exactly one OWNER/NAME.
-fn one_repository(repos: &str) -> bool {
-    let name = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-    };
-    repos
-        .strip_prefix("[\"")
-        .and_then(|r| r.strip_suffix("\"]"))
-        .and_then(|r| r.split_once('/'))
-        .is_some_and(|(owner, repo)| name(owner) && name(repo))
-}
+add_comment = { max = 1 }
+noop = { max = 1 }
+create_pull_request_review_comment = { max = 10 }
+[github.trigger]"#;
 
 #[test]
 fn review_bounds_admit_one_review_on_this_repository_only() {
-    let review = bounds("review");
-    let command = bounds("review-command");
-    let repos = review
-        .lines()
-        .filter_map(|line| line.strip_prefix("repos = "))
-        .find(|repos| one_repository(repos))
-        .expect("repos names exactly one repository");
+    // Omitting repos from shared bounds scopes the policy to the caller.
     assert_eq!(
-        review,
+        bounds("review-defaults"),
         format!(
-            r#"{}
+            r#"{COMMON_REVIEW_BOUNDS}
 events = ["pull_request_target", "pull_request"]
 roles = ["all"]
 bots = ["dependabot[bot]"]
-forks = true"#,
-            common(repos)
+forks = true"#
         )
     );
     assert_eq!(
-        command,
+        bounds("review-command-defaults"),
         format!(
-            r#"{}
+            r#"{COMMON_REVIEW_BOUNDS}
 events = ["issue_comment"]
 roles = ["admin", "maintain", "write"]
 bots = []
 forks = true
-commands = ["/review"]"#,
-            common(repos)
+commands = ["/review"]"#
         )
     );
 }
@@ -1408,11 +1382,6 @@ fn safe_output_contract_keeps_caller_bounds_counts_and_apply_token() {
     assert!(review_policy.contains(&line(
         6,
         "outputs: add_comment,noop,create_pull_request_review_comment"
-    )));
-    assert!(review_policy.contains(&line(6, "max-outputs: '11'")));
-    assert!(review_policy.contains(&line(
-        6,
-        "allow: ${{ github.event_name == 'issue_comment' && 'workflow/review-command.toml' || 'workflow/review.toml' }}"
     )));
     for workflow in [&dispatch, &review] {
         let apply = job(workflow, "apply");

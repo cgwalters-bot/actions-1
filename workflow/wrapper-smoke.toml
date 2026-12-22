@@ -1,0 +1,9 @@
+# Standalone dispatch bounds: shared bounds are not read from pull_request refs.
+hosts = ["github.com"]
+repos = ["cgwalters-forge/actions"]
+bases = ["main"]
+max_outputs = 1
+
+[github.outputs]
+add_comment = { max = 1 }
+noop = { max = 1 }

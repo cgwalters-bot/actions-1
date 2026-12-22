@@ -13,10 +13,23 @@
 # labels and approval carry-forward are not, in this event-only composition.
 # They name the release's commit, not its tag, for the reason
 # cgwalters-agentic-job.yml's header gives.
-# No dispatcher inputs: identity/configuration comes from repository variables.
+# Identity and agent configuration come from repository variables.
 name: cgwalters-review
 on:
   workflow_call:
+    inputs:
+      shared-review-bounds:
+        description: Use pinned shared bounds with caller tightening overlays instead of full allow files.
+        type: boolean
+        default: false
+      review-overlay:
+        description: Optional tightening file in the trusted caller checkout for automatic reviews in shared mode.
+        type: string
+        default: ''
+      review-command-overlay:
+        description: Optional tightening file in the trusted caller checkout for /review in shared mode.
+        type: string
+        default: ''
     secrets:
       SAFE_OUTPUTS_PAT:
         required: false
@@ -34,6 +47,11 @@ jobs:
     outputs:
       agent-model: ${{ steps.deployment.outputs.agent-model }}
       config: ${{ steps.config.outputs.config }}
+      # Otherwise a differing full allow file is refused, dropping reviews on upgrade.
+      shared-bounds: >-
+        ${{ inputs.shared-review-bounds && (github.event_name == 'issue_comment' &&
+        'cgwalters-forge/actions@ddd30647412bb1951f0685ce2da06f502bc0da4d:workflow/review-command-defaults.toml' ||
+        'cgwalters-forge/actions@ddd30647412bb1951f0685ce2da06f502bc0da4d:workflow/review-defaults.toml') || '' }}
     steps:
       - uses: cgwalters-forge/actions/admit@c9a9501729bc306f3efdc188056b51149c1c9398 # from main
       - uses: cgwalters-forge/actions/deployment@c9a9501729bc306f3efdc188056b51149c1c9398 # from main
@@ -68,7 +86,7 @@ jobs:
           (github.event.pull_request.user.type == 'Bot' && startsWith(vars.REVIEW_BOT_IDS, '[') &&
             contains(fromJSON(vars.REVIEW_BOT_IDS || '[]'), github.event.pull_request.user.id)))) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/review')))
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     permissions:
       actions: read
       contents: read
@@ -82,14 +100,20 @@ jobs:
       review-task: workflow/review.md
       task: ''
       kind: analysis
-      # The verdict comment or a noop, and up to ten inline findings beside
-      # a verdict, which check holds to the triggering pull request: submit
-      # puts them in its review, apply in its comment. The caller's bounds
-      # must list create_pull_request_review_comment and max_outputs >= 11.
+      # Check enforces the effective bounds and holds inline findings to the
+      # triggering pull request: submit puts them in its review, apply in its comment.
+      # v0.6.28's review task requires the legacy count without shared bounds.
       outputs: add_comment,noop,create_pull_request_review_comment
-      max-outputs: '11'
+      max-outputs: ${{ needs.admit.outputs.shared-bounds != '' && 'max' || '11' }}
       notify: none
-      allow: ${{ github.event_name == 'issue_comment' && 'workflow/review-command.toml' || 'workflow/review.toml' }}
+      # Pass the path directly: a masked job output could turn a configured
+      # overlay into empty allow, which means "use only shared bounds".
+      allow: &event-allow >-
+        ${{ !inputs.shared-review-bounds && (github.event_name == 'issue_comment' &&
+        'workflow/review-command.toml' || 'workflow/review.toml') ||
+        (inputs.shared-review-bounds && github.event_name == 'issue_comment' && inputs.review-command-overlay) ||
+        (inputs.shared-review-bounds && github.event_name != 'issue_comment' && inputs.review-overlay) || '' }}
+      shared-bounds: ${{ needs.admit.outputs.shared-bounds }}
       config: ${{ needs.admit.outputs.config }}
       agent: ${{ vars.AGENT || 'opencode' }}
       model: ${{ vars.AGENT_MODEL || needs.admit.outputs.agent-model }}
@@ -387,7 +411,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     with:
       policy: ${{ toJSON(needs.policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.agent.outputs.safe-outputs-artifact-id }}
@@ -436,7 +460,7 @@ jobs:
   apply:
     needs: [policy, agent, check, submit]
     if: ${{ !cancelled() && needs.policy.result == 'success' && needs.submit.outputs.review-url == '' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     secrets:
       SAFE_OUTPUTS_PAT: ${{ secrets.SAFE_OUTPUTS_PAT }}
     permissions:
@@ -518,9 +542,9 @@ jobs:
           else process.exit(spawnSync(process.execPath, ['workflow/prose.mjs', 'config'], { stdio: 'inherit' }).status ?? 1);
 
   prose-policy:
-    needs: [policy, prose-config]
+    needs: [admit, policy, prose-config]
     if: ${{ needs.policy.outputs.admitted == 'true' && needs.prose-config.outputs.enabled == 'true' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     permissions:
       contents: read
       actions: read
@@ -540,7 +564,8 @@ jobs:
       notify: none
       apply-partial: false
       # All routing, dispatch, environment and proposal inputs remain empty.
-      allow: ${{ github.event_name == 'issue_comment' && 'workflow/review-command.toml' || 'workflow/review.toml' }}
+      allow: *event-allow
+      shared-bounds: ${{ needs.admit.outputs.shared-bounds }}
       config: .agentic-job-source/.github/agentic-job/hosted-rust.toml
       agent: opencode
       model: ${{ needs.prose-config.outputs.model }}
@@ -573,7 +598,7 @@ jobs:
           BINARY: ${{ needs.prose-policy.outputs.binary-artifact-id }}
           POLICY: ${{ needs.prose-policy.outputs.policy-artifact-id }}
         run: |
-          [[ "$SOURCE_REPOSITORY" == cgwalters-forge/agentic-job && "$SOURCE_SHA" == d12e0505e1a5129a3c974ce558b3d34be765f5c5 ]] || exit 1
+          [[ "$SOURCE_REPOSITORY" == cgwalters-forge/agentic-job && "$SOURCE_SHA" == fc5d01b7ac750932dd5c231946495c859f7e5611 ]] || exit 1
           [[ "$BINARY" =~ ^[1-9][0-9]*$ && "$POLICY" =~ ^[1-9][0-9]*$ ]] || exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -767,7 +792,7 @@ jobs:
   prose-check:
     needs: [prose-policy, prose-agent]
     if: ${{ !cancelled() && needs.prose-policy.result == 'success' && needs.prose-agent.outputs.safe-outputs-artifact-id != '' }}
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     permissions:
       contents: read
       actions: read
@@ -814,7 +839,7 @@ jobs:
     concurrency:
       group: prose-publish-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: false
-    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27
+    uses: cgwalters-forge/agentic-job/.github/workflows/apply.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
     permissions:
       contents: read
       issues: read

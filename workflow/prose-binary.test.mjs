@@ -1,5 +1,5 @@
 // Optional offline release-contract test:
-// AGENTIC_JOB_PROSE_BINARY=/path/to/verified/v0.6.12 node --test workflow/prose-binary.test.mjs
+// AGENTIC_JOB_PROSE_BINARY=/path/to/verified/v0.6.28 node --test workflow/prose-binary.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -9,20 +9,21 @@ import { join, resolve } from 'node:path';
 import { task } from './prose.mjs';
 
 const binary = process.env.AGENTIC_JOB_PROSE_BINARY;
-test('v0.6.12 policy/collect/check exact advisory schema, noop, bounds and forged destination',
-  { skip: !binary && 'set AGENTIC_JOB_PROSE_BINARY to the verified v0.6.12 binary' }, () => {
+test('pinned advisory policy with shared bounds: event text stays out of the prose task',
+  { skip: !binary && 'set AGENTIC_JOB_PROSE_BINARY to the verified v0.6.28 binary' }, () => {
     const temp = mkdtempSync(join(tmpdir(), 'prose-contract-'));
     const run = args => spawnSync(binary, args, { encoding: 'utf8', timeout: 10000, maxBuffer: 2 * 1024 * 1024 });
     try {
-      assert.match(run(['--version']).stdout, /0\.6\.12/);
+      assert.equal(run(['--version']).stdout.trim(), 'agentic-job 0.6.28');
       // The prose job's host configuration puts the policy binary's copy
-      // first on the agent's PATH; v0.6.12 has no `[host]` table.
-      const path = 'sandbox.env.PATH=/tmp/agentic-job-bin:/usr/local/bin:/usr/bin:/bin';
+      // first on the agent's PATH.
+      const path = 'host.env.PATH=/tmp/agentic-job-bin:/usr/local/bin:/usr/bin:/bin';
       const host = run(['config', '--host', '--string', path]);
       assert.equal(host.status, 0, host.stderr);
       assert.match(host.stdout, /PATH = "\/tmp\/agentic-job-bin:/);
-      assert.notEqual(run(['config', '--host', '--string', path.replace('sandbox', 'host')]).status, 0);
-      const compiled = run(['policy', '--allow', resolve('workflow/review.toml'), '--repo', 'cgwalters-forge/actions',
+      const compiled = run(['policy', '--allow', resolve('workflow/review-defaults.toml'),
+         '--shared-bounds', '--tighten-only',
+        '--calling-repo', 'cgwalters-forge/actions', '--repo', 'cgwalters-forge/actions',
         '--clone-url', 'https://github.com/cgwalters-forge/actions', '--base', 'main', '--kind', 'analysis',
         '--outputs', 'add_comment,noop', '--max-outputs', '1', '--advisory-item', '195', '--advisory-head', 'a'.repeat(40)]);
       assert.equal(compiled.status, 0, compiled.stderr);
@@ -32,15 +33,19 @@ test('v0.6.12 policy/collect/check exact advisory schema, noop, bounds and forge
       writeFileSync(join(temp, 'policy.json'), compiled.stdout);
       const outputs = join(temp, 'outputs');
       mkdirSync(outputs);
-      const event = { action: 'created', repository: { full_name: 'cgwalters-forge/actions', private: false },
+      const event = { action: 'created', repository: { id: 100, full_name: 'cgwalters-forge/actions', private: false },
         issue: { number: 195, title: 'PR title', body: 'UNBOUNDED_BODY'.repeat(4000), pull_request: {} },
         comment: { id: 1, body: '/review COMMAND_NOT_INPUT', user: { login: 'owner', type: 'User' } },
         sender: { login: 'owner', type: 'User' } };
       writeFileSync(join(temp, 'event.json'), JSON.stringify(event));
       writeFileSync(join(temp, 'permission.json'), JSON.stringify({ permission: 'write', user: { login: 'owner' } }));
-      const rendered = run(['event', '--allow', resolve('workflow/review-command.toml'), '--event-name', 'issue_comment',
+      writeFileSync(join(temp, 'pull.json'), JSON.stringify({ number: 195, state: 'open',
+        base: { ref: 'main', repo: event.repository }, head: { ref: 'topic', sha: 'a'.repeat(40), repo: event.repository } }));
+      const rendered = run(['event', '--allow', resolve('workflow/review-command-defaults.toml'),
+         '--shared-bounds', '--tighten-only', '--event-name', 'issue_comment',
         '--event', join(temp, 'event.json'), '--actor', 'owner', '--repository', 'cgwalters-forge/actions',
-        '--actor-permission', join(temp, 'permission.json'), '--task', resolve('workflow/prose.md'), '--out', join(temp, 'event')]);
+        '--actor-permission', join(temp, 'permission.json'), '--pull-request', join(temp, 'pull.json'),
+        '--task', resolve('workflow/prose.md'), '--out', join(temp, 'event')]);
       assert.equal(rendered.status, 0, rendered.stderr);
       const eventTask = readFileSync(join(temp, 'event/task.md'), 'utf8');
       assert.match(eventTask, /COMMAND_NOT_INPUT/);
