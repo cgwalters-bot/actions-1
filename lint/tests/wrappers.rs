@@ -405,7 +405,7 @@ fn artifact_only_skips_proposals_and_notifications() {
         ),
         (
             "policy",
-            "notify: ${{ (inputs.kind == 'review' || inputs.research-artifact-only) && 'none' || 'comment' }}",
+            "notify: ${{ (inputs.kind == 'analysis' && (inputs.notify || 'none')) || ((inputs.kind == 'review' || inputs.research-artifact-only) && 'none' || 'comment') }}",
         ),
         (
             "policy",
@@ -1121,10 +1121,10 @@ fn policy_is_given_the_dispatched_item_as_issue_and_nothing_else() {
     let policy = job(&workflow, "policy");
     for input in [
         "item-repo: ${{ inputs.item-repo }}",
-        "id: ${{ inputs.item-repo || inputs.repo }}#${{ inputs.item }}",
+        "id: ${{ inputs.kind == 'analysis' && format('{0}@{1}', inputs.repo, github.run_id) || format('{0}#{1}', inputs.item-repo || inputs.repo, inputs.item) }}",
         "repo: ${{ inputs.repo }}",
         "output-repo: ${{ inputs.repo }}",
-        "comment-target: ${{ inputs.item }}",
+        "comment-target: ${{ inputs.kind == 'analysis' && inputs.comment-target || inputs.item }}",
     ] {
         assert!(policy.contains(&line(6, input)), "{input}");
     }
@@ -1375,7 +1375,7 @@ fn safe_output_contract_keeps_caller_bounds_counts_and_apply_token() {
     )));
     assert!(policy.contains(&line(
         6,
-        "max-outputs: ${{ inputs.kind == 'review' && '1' || '3' }}"
+        "max-outputs: ${{ inputs.kind == 'analysis' && (inputs.max-outputs || 'max') || (inputs.kind == 'review' && '1' || '3') }}"
     )));
     let review = read(REVIEW);
     let review_policy = job(&review, "policy");
@@ -1399,6 +1399,34 @@ fn safe_output_contract_keeps_caller_bounds_counts_and_apply_token() {
             assert!(!job(workflow, name).contains("SAFE_OUTPUTS_PAT"), "{name}");
         }
     }
+}
+
+#[test]
+fn dispatch_profiles_share_an_agent_without_an_identity_token() {
+    let dispatch = YamlLoader::load_from_str(&read(AGENTIC_JOB)).unwrap();
+    let shared = YamlLoader::load_from_str(&read(AGENT)).unwrap();
+    let agent = &dispatch[0]["jobs"]["agent"];
+    assert_eq!(
+        agent["uses"].as_str(),
+        Some("./.github/workflows/cgwalters-agent.yml")
+    );
+    assert_eq!(
+        agent["if"].as_str(),
+        Some("${{ needs.policy.outputs.admitted == 'true' }}")
+    );
+    for job in [agent, &shared[0]["jobs"]["agent"]] {
+        let permissions = job["permissions"].as_hash().expect("explicit permissions");
+        assert!(job["permissions"]["id-token"].is_badvalue());
+        assert!(
+            permissions
+                .values()
+                .all(|level| level.as_str() == Some("read"))
+        );
+    }
+    assert_eq!(
+        dispatch[0]["jobs"]["register"]["permissions"]["id-token"].as_str(),
+        Some("write")
+    );
 }
 
 // The agent job has no identity token: it joins with the key the register

@@ -329,7 +329,57 @@ fn session_dispatch_gets_triage_policy_inputs() {
     assert_eq!(session["notify"], "comment");
 }
 
-// Only triage, and only when the caller opts in, asks policy for `all`:
+#[test]
+fn analysis_passes_caller_settings_to_the_shared_policy() {
+    let workflow = yaml(&read(DISPATCH));
+    let policy = &workflow["jobs"]["policy"]["with"];
+    let mut context = BTreeMap::from([
+        ("inputs.kind", yaml("analysis")),
+        ("inputs.allow", yaml(".github/agentic-job/report.toml")),
+        ("inputs.outputs", yaml("noop,add_comment")),
+        ("inputs.item", yaml("''")),
+    ]);
+    let resolve = |key: &str, context: &_| {
+        let expr = policy[key].as_str().unwrap();
+        value(
+            expr.strip_prefix("${{")
+                .unwrap()
+                .strip_suffix("}}")
+                .unwrap(),
+            context,
+        )
+    };
+    for (key, expected) in [
+        ("kind", "analysis"),
+        ("allow", ".github/agentic-job/report.toml"),
+        ("outputs", "noop,add_comment"),
+        ("max-outputs", "max"),
+        ("comment-target", ""),
+        ("issue", ""),
+        ("notify", "none"),
+        ("artifact-prefix", "dispatch-analysis-"),
+    ] {
+        assert_eq!(resolve(key, &context).as_str(), Some(expected), "{key}");
+    }
+    for (input, key, setting) in [
+        ("inputs.max-outputs", "max-outputs", "2"),
+        ("inputs.comment-target", "comment-target", "*"),
+        ("inputs.artifact-prefix", "artifact-prefix", "report-"),
+    ] {
+        context.insert(input, Yaml::String(setting.into()));
+        assert_eq!(resolve(key, &context).as_str(), Some(setting), "{key}");
+    }
+    context.insert("inputs.comment-target", yaml("'7'"));
+    context.insert("inputs.notify", yaml("comment"));
+    assert_eq!(resolve("notify", &context).as_str(), Some("comment"));
+    assert_eq!(resolve("issue", &context).as_str(), Some(""));
+    assert_eq!(
+        resolve("task-artifact", &context).as_str(),
+        Some("report-analysis-task")
+    );
+}
+
+// Of the item-based kinds, only triage can opt in to `all`:
 // the output types its allow file grants. Every other kind, and triage by
 // default, keeps its fixed list; the target job refuses the input elsewhere.
 #[test]
