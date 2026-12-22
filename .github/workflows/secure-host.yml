@@ -31,7 +31,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
+    uses: cgwalters-forge/agentic-job/.github/workflows/policy.yml@362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29
     with:
       id: wrapper-smoke
       runner: '"ubuntu-26.04"'
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cgwalters-forge/agentic-job
-          ref: fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
+          ref: 362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29
           path: .agentic-job-source
           persist-credentials: false
       - uses: ./.agentic-job-source/prepare
@@ -135,6 +135,7 @@ jobs:
         with:
           runner-home: ${{ runner.temp }}/agent-home
           github-token: ''
+          security-openpgp-cert: ${{ vars.SECURITY_OPENPGP_CERT }}
 
   # The wrappers' check, at their pin, on the scripted handback. GitHub
   # validates detect's `id-token` request even though it uses it only
@@ -147,7 +148,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
+    uses: cgwalters-forge/agentic-job/.github/workflows/check.yml@362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29
     with:
       policy: ${{ toJSON(needs.wrapper-policy.outputs) }}
       safe-outputs-artifact-id: ${{ needs.wrapper-runner.outputs.safe-outputs-artifact-id }}
@@ -390,8 +391,8 @@ jobs:
         run: sudo sysctl -q -w kernel.yama.ptrace_scope=0
       - name: Before the lock each route works (control)
         env:
-          URL: https://github.com/cgwalters-forge/agentic-job/releases/download/v0.6.28/secure-host-x86_64-unknown-linux-musl
-          SHA256: 098859157253dd141778fb078c9c286fca6a8ff1343b1e45fda119cb467c70f5
+          URL: https://github.com/cgwalters-forge/agentic-job/releases/download/v0.6.29/secure-host-x86_64-unknown-linux-musl
+          SHA256: 5b3889002e9138044dd4b396698bd04d1f163b82f0a2b1d741ddfa6da84dbbc2
         run: |
           bin=$RUNNER_TEMP/secure-host-bin
           curl -fsSL --retry 3 -o "$bin" "$URL"
@@ -404,7 +405,7 @@ jobs:
       # Its post step runs after the job's last step and fails the job if
       # a route is open.
       - name: The JavaScript action main and post steps are confined
-        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28
+        uses: cgwalters-forge/agentic-job/.github/actions/confine-probe@362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29
 
   # The runner's Worker, exempt from the runner-read rule, still ends the
   # process confined left running, and logs so; read as data.

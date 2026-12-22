@@ -125,6 +125,11 @@ with `--runner-home`. The pinned image installs its own, older
 of the policy binary first on the agent's `PATH`: the agent's
 `agentic-job handback` commands must match the binary `run` starts.
 
+The shared agent job passes the organization variable `SECURITY_OPENPGP_CERT`
+to `run`. Flagged runs can then publish encrypted artifacts instead of
+exposing findings in plaintext. If the variable is unset or empty, agentic-job
+withholds flagged artifacts. Callers don't need to pass a certificate input.
+
 Trusted caller-owned `[setup] script` runs after hardening with `HOME` and
 the working directory set to `${{ runner.temp }}/agent-home`, the same home
 passed to `run`. Install optional executables in `$HOME/.local/bin`. The
@@ -371,9 +376,9 @@ enables no caller, settings, credentials, admission or live dispatch.
 ### Secondary pull requests
 
 The wrappers need no secondary-specific input. Policy, check and apply all
-pin agentic-job v0.6.28; its
-[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/fc5d01b7ac750932dd5c231946495c859f7e5611/docs/workflow.md)
-and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/fc5d01b7ac750932dd5c231946495c859f7e5611/docs/safe-outputs.md)
+pin agentic-job v0.6.29; its
+[workflow contract](https://github.com/cgwalters-forge/agentic-job/blob/362bf69f99c64ee7c3063d214d5c0ecbed3218a7/docs/workflow.md)
+and [safe-output contract](https://github.com/cgwalters-forge/agentic-job/blob/362bf69f99c64ee7c3063d214d5c0ecbed3218a7/docs/safe-outputs.md)
 govern this feature, not the older v0.6.11 release plan.
 
 The concrete threat is an agent redirecting a privileged write to another
@@ -500,7 +505,7 @@ for automatic reviews and `with.review-command-overlay` for `/review`. Use
 `workflow/review-overlay.toml` and `workflow/review-command-overlay.toml`,
 respectively, to keep these files separate from the full bounds.
 Compare each old full file to the corresponding shared defaults and put only
-supported [tightening keys](https://github.com/cgwalters-forge/agentic-job/blob/fc5d01b7ac750932dd5c231946495c859f7e5611/docs/bounds-reference.md#shared-defaults-and-repository-differences)
+supported [tightening keys](https://github.com/cgwalters-forge/agentic-job/blob/362bf69f99c64ee7c3063d214d5c0ecbed3218a7/docs/bounds-reference.md#shared-defaults-and-repository-differences)
 in its overlay. Omit the input and file if there are no differences, as this
 repository does. The pinned policy reads any configured file from its trusted
 checkout and refuses a configured path that is missing. If an event review
@@ -538,7 +543,7 @@ check enforces both the total and per-output limits. Standalone bounds still
 need to allow all three requested output types and the legacy total of eleven.
 `REVIEW_HISTORY=true` gives the agent the
 pull request's earlier reviews as untrusted data
-([upstream](https://github.com/cgwalters-forge/agentic-job/blob/fc5d01b7ac750932dd5c231946495c859f7e5611/docs/review.md#review-history)).
+([upstream](https://github.com/cgwalters-forge/agentic-job/blob/362bf69f99c64ee7c3063d214d5c0ecbed3218a7/docs/review.md#review-history)).
 The shared task describes both inline findings and review history.
 
 Keep approval requirements separate from workflow completion. Do not enroll
@@ -591,7 +596,7 @@ its review kind uses separate literal commit-pinned steps.
 ### Advisory prose (default off)
 
 The independent `prose-*` chain in the review wrapper uses agentic-job
-**v0.6.28**, commit `fc5d01b7ac750932dd5c231946495c859f7e5611`, for policy,
+**v0.6.29**, commit `362bf69f99c64ee7c3063d214d5c0ecbed3218a7`, for policy,
 prepare/run, check and apply. Its policy binary, source actions and publishing
 workflows must stay at that one commit. The main verdict composition retains
 its independently matched pins and runner-user setup described above; the
@@ -699,7 +704,7 @@ checklist, stale preparation heads, noop, structured output bounds, immutable
 pins and isolation of the main dependency graph. They do not prove model
 quality, live availability/pricing, broker admission, ephemeral-runner isolation
 or live GitHub publication. Run `node --test workflow/prose.test.mjs` and
-`just test-lint`. Set `AGENTIC_JOB_PROSE_BINARY` to the SHA-256-verified v0.6.28
+`just test-lint`. Set `AGENTIC_JOB_PROSE_BINARY` to the SHA-256-verified v0.6.29
 release binary when running that test file to include the real policy/collect/
 check API fixture. The matching source's `cargo test --locked -p safe-outputs
 advisory` covers publisher stale-head rechecks and bounded publication with fake
@@ -788,7 +793,7 @@ legacy removal or rollout is part of this change.
 
 A review run can also classify a draft for agent-board's pass, following
 agentic-job's
-[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/fc5d01b7ac750932dd5c231946495c859f7e5611/docs/review.md#draft-classifier-reviews).
+[draft classifier reviews](https://github.com/cgwalters-forge/agentic-job/blob/362bf69f99c64ee7c3063d214d5c0ecbed3218a7/docs/review.md#draft-classifier-reviews).
 The threat is laundering agent prose, an ordinary review or an implementation
 run into a checked quick classification by attaching the trusted writer job
 name, so this is off unless the caller passes `review-draft-classifier: true`.

@@ -452,4 +452,5 @@ jobs:
           runner-home: ${{ runner.temp }}/agent-home
           review-history-file: ${{ steps.prepare.outputs.review-history-file }}
           github-token: ${{ inputs.github-reads && github.token || '' }}
+          security-openpgp-cert: ${{ vars.SECURITY_OPENPGP_CERT }}
           inference-run-token: ${{ secrets.INFERENCE_RUN_TOKEN }}
