@@ -6,7 +6,7 @@ Outputs this deployment's defaults from [deployment.json](deployment.json),
 so that another deployment's copy of this repository changes the file, not
 the wrappers' defaults. The dispatch wrapper uses them only where neither
 its input nor the calling repository's variable sets the value; the review
-wrapper, which has no inputs, reads `agent-model` from its admit job where
+wrapper reads `agent-model` from its admit job where
 the variable is unset. The copy must still repoint the wrappers'
 `uses: cgwalters-forge/actions/...` lines at itself, which GitHub requires
 be literal: until it does, it reads this repository's file.

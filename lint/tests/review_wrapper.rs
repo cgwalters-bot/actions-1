@@ -8,7 +8,7 @@ use std::process::Command;
 use yaml_rust2::{Yaml, YamlLoader};
 
 // The review, dispatch and smoke workflows use one release.
-const PIN: &str = "d12e0505e1a5129a3c974ce558b3d34be765f5c5 # v0.6.27";
+const PIN: &str = "fc5d01b7ac750932dd5c231946495c859f7e5611 # v0.6.28";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
@@ -1463,12 +1463,6 @@ fn commands_reach_event_policy_retaining_bounds_and_write_role_check() {
     let source = yaml(&read(REVIEW));
     let with = &source["jobs"]["policy"]["with"];
     assert_eq!(with["event"], Yaml::Boolean(true));
-    assert!(
-        with["allow"]
-            .as_str()
-            .unwrap()
-            .contains("'workflow/review-command.toml' || 'workflow/review.toml'")
-    );
     for (key, value) in [
         ("max-requests", "150"),
         ("budget", "500"),
@@ -2309,6 +2303,78 @@ fn separate_immutable_host_pin_retains_wrapper_and_smoke_contracts() {
 }
 
 #[test]
+fn review_bounds_route_only_when_the_caller_opts_in() {
+    let wrapper = yaml(&read(REVIEW));
+    let input = &wrapper["on"]["workflow_call"]["inputs"]["shared-review-bounds"];
+    assert_eq!(input["type"].as_str(), Some("boolean"));
+    assert_eq!(input["default"].as_bool(), Some(false));
+    for key in ["review-overlay", "review-command-overlay"] {
+        let input = &wrapper["on"]["workflow_call"]["inputs"][key];
+        assert_eq!(input["default"].as_str(), Some(""));
+    }
+    let caller = yaml(&read(".github/workflows/review.yml"));
+    let opted_in = &caller["jobs"]["review"]["with"]["shared-review-bounds"];
+    assert_eq!(opted_in.as_bool(), Some(true));
+    let jobs = &wrapper["jobs"];
+    for (event, mode) in [
+        ("pull_request_target", "review"),
+        ("issue_comment", "review-command"),
+    ] {
+        let automatic = "workflow/review-overlay.toml";
+        let command = "workflow/review-command-overlay.toml";
+        let full = format!("workflow/{mode}.toml");
+        for (enabled, auto_path, command_path) in [
+            (&input["default"], automatic, command),
+            (opted_in, automatic, command),
+            (opted_in, automatic, ""),
+            (opted_in, "", command),
+            (opted_in, "", ""),
+        ] {
+            let expected = if !truthy(enabled) {
+                full.as_str()
+            } else if event == "issue_comment" {
+                command_path
+            } else {
+                auto_path
+            };
+            let mut context = BTreeMap::from([
+                ("github.event_name", Yaml::String(event.into())),
+                ("inputs.shared-review-bounds", enabled.clone()),
+                ("inputs.review-overlay", Yaml::String(auto_path.into())),
+                (
+                    "inputs.review-command-overlay",
+                    Yaml::String(command_path.into()),
+                ),
+            ]);
+            let shared = workflow_value(&jobs["admit"]["outputs"]["shared-bounds"], &context);
+            assert_eq!(
+                string(&shared),
+                if truthy(enabled) {
+                    format!(
+                        "cgwalters-forge/actions@ddd30647412bb1951f0685ce2da06f502bc0da4d:workflow/{mode}-defaults.toml"
+                    )
+                } else {
+                    String::new()
+                }
+            );
+            context.insert("needs.admit.outputs.shared-bounds", shared.clone());
+            for job in ["policy", "prose-policy"] {
+                let with = &jobs[job]["with"];
+                assert_eq!(workflow_value(&with["shared-bounds"], &context), shared);
+                assert_eq!(string(&workflow_value(&with["allow"], &context)), expected);
+            }
+            assert_eq!(
+                string(&workflow_value(
+                    &jobs["policy"]["with"]["max-outputs"],
+                    &context
+                )),
+                if truthy(enabled) { "max" } else { "11" }
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires AGENTIC_JOB_POLICY_BINARY pointing to the pinned policy binary"]
 fn shared_review_bounds_scope_policy_and_authorize_commands() {
     use serde_json::{Value, json};
@@ -2331,107 +2397,271 @@ fn shared_review_bounds_scope_policy_and_authorize_commands() {
     let (_, tag) = PIN.split_once(" # v").unwrap();
     assert_eq!(version.stdout, format!("agentic-job {tag}\n").as_bytes());
 
-    let caller = "example/caller";
+    let caller = "cgwalters-forge/actions";
     let wrapper = yaml(&read(REVIEW));
-    let outputs = wrapper["jobs"]["policy"]["with"]["outputs"]
-        .as_str()
+    let jobs = &wrapper["jobs"];
+    let with = &jobs["policy"]["with"];
+    let write_json =
+        |name, value: Value| fs::write(dir.path().join(name), value.to_string()).unwrap();
+    let repo = json!({"id": 100, "full_name": caller});
+    let actor = json!({"login": "alice", "type": "User"});
+    let pull = json!({"number": 7, "state": "open", "user": actor,
+        "base": {"ref": "main", "repo": repo},
+        "head": {"sha": "a".repeat(40), "repo": {"id": 101, "full_name": "example/fork"}}});
+    write_json("pull.json", pull.clone());
+    let task = dir.path().join("shared-task.md");
+    fs::write(&task, "Review the change.\n").unwrap();
+    fs::create_dir(dir.path().join("outputs")).unwrap();
+
+    for (event, defaults) in [
+        ("pull_request_target", "workflow/review-defaults.toml"),
+        ("pull_request", "workflow/review-defaults.toml"),
+        ("issue_comment", "workflow/review-command-defaults.toml"),
+    ] {
+        let defaults = root().join(defaults);
+        let full = dir.path().join("full.toml");
+        // A full file with a different ceiling must work without the opt-in.
+        fs::write(
+            &full,
+            format!(
+                "repos = [\"{caller}\"]\n{}",
+                read(defaults.to_str().unwrap()).replace("max_outputs = 11", "max_outputs = 12")
+            ),
+        )
         .unwrap();
-    for mode in ["review-defaults", "review-command-defaults"] {
-        let bounds = root().join(format!("workflow/{mode}.toml"));
-        for repo in [caller, "example/other"] {
-            let policy = cli(&[
-                "policy",
-                "--allow",
-                bounds.to_str().unwrap(),
-                "--shared-bounds",
-                "--tighten-only",
-                "--calling-repo",
-                caller,
-                "--repo",
-                repo,
-                "--clone-url",
-                &format!("https://github.com/{repo}"),
-                "--base",
-                "main",
-                "--kind",
-                "analysis",
-                "--outputs",
-                outputs,
-                "--max-outputs",
-                "max",
+        let overlay = dir.path().join("overlay.toml");
+        fs::write(&overlay, "").unwrap();
+        let tightened = dir.path().join("tightened.toml");
+        fs::write(&tightened, "max_outputs = 1\n").unwrap();
+        for (mode, caller_allow) in [
+            ("defaults", ""),
+            ("overlay", overlay.to_str().unwrap()),
+            ("tightened", tightened.to_str().unwrap()),
+            ("full", ""),
+        ] {
+            let mut context = BTreeMap::from([
+                ("github.event_name", Yaml::String(event.into())),
+                ("inputs.shared-review-bounds", Yaml::Boolean(mode != "full")),
+                ("inputs.review-overlay", Yaml::String(caller_allow.into())),
+                (
+                    "inputs.review-command-overlay",
+                    Yaml::String(caller_allow.into()),
+                ),
             ]);
-            if repo == caller {
-                assert!(policy.status.success(), "{mode}: {policy:?}");
-                let policy: Value = serde_json::from_slice(&policy.stdout).unwrap();
-                assert_eq!(policy["max_outputs"], 11, "{mode}");
+            let shared = workflow_value(&jobs["admit"]["outputs"]["shared-bounds"], &context);
+            context.insert("needs.admit.outputs.shared-bounds", shared);
+            let shared = string(&workflow_value(&with["shared-bounds"], &context));
+            let caller_allow = string(&workflow_value(&with["allow"], &context));
+            let max = string(&workflow_value(&with["max-outputs"], &context));
+            let allow = if shared.is_empty() {
+                assert_eq!(mode, "full");
+                vec!["--allow", full.to_str().unwrap()]
             } else {
-                let error = String::from_utf8_lossy(&policy.stderr);
-                assert!(
-                    !policy.status.success() && error.contains("is not within the bounds"),
-                    "{mode}: {error}"
+                assert!(defaults.ends_with(shared.split_once(':').unwrap().1));
+                let mut args = vec![
+                    "--allow",
+                    defaults.to_str().unwrap(),
+                    "--shared-bounds",
+                    "--tighten-only",
+                ];
+                if !caller_allow.is_empty() {
+                    args.extend(["--repo-allow", &caller_allow]);
+                }
+                args
+            };
+
+            // The reusable workflow validates this request before it admits
+            // an event. The standalone renderer does not accept `max`.
+            let rendered = Command::new(&binary)
+                .current_dir(root())
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("SHARED_BOUNDS", &shared)
+                .env("MAX_OUTPUTS", &max)
+                .env("REPO", caller)
+                .env("GITHUB_REPOSITORY", caller)
+                .env("EVENT", "true")
+                .env("APPLY_PARTIAL", "false")
+                .env("AGENT", "opencode")
+                .env("KIND", with["kind"].as_str().unwrap())
+                .env("NOTIFY", with["notify"].as_str().unwrap())
+                .env("OUTPUTS", with["outputs"].as_str().unwrap())
+                .args(["review", "task", "--shared-task"])
+                .arg(&task)
+                .args(["--", with["review-task"].as_str().unwrap()])
+                .output()
+                .unwrap();
+            assert!(
+                rendered.status.success(),
+                "{event} {mode}: {}",
+                String::from_utf8_lossy(&rendered.stderr)
+            );
+            fs::write(dir.path().join("task.md"), rendered.stdout).unwrap();
+
+            for target in [caller, "example/other"] {
+                let clone_url = format!("https://github.com/{target}");
+                let mut args = vec![
+                    "policy",
+                    "--repo",
+                    target,
+                    "--clone-url",
+                    &clone_url,
+                    "--base",
+                    "main",
+                    "--kind",
+                    "analysis",
+                    "--outputs",
+                    with["outputs"].as_str().unwrap(),
+                    "--max-outputs",
+                    &max,
+                ];
+                args.extend(&allow);
+                if !shared.is_empty() {
+                    args.extend(["--calling-repo", caller]);
+                }
+                let policy = cli(&args);
+                if target == caller {
+                    assert!(
+                        policy.status.success(),
+                        "{event} {mode}: {}",
+                        String::from_utf8_lossy(&policy.stderr)
+                    );
+                    let policy: Value = serde_json::from_slice(&policy.stdout).unwrap();
+                    assert_eq!(
+                        policy["max_outputs"],
+                        if mode == "tightened" { 1 } else { 11 }
+                    );
+                    assert_eq!(
+                        policy["safe_outputs"],
+                        json!({
+                            "add_comment": {"max": 1}, "noop": {"max": 1},
+                            "create_pull_request_review_comment": {"max": if mode == "tightened" { 1 } else { 10 }}
+                        }),
+                        "{event} {mode}"
+                    );
+                    if mode == "tightened" {
+                        write_json("policy.json", policy);
+                        check_tightened_review_output_cap(&cli, dir.path(), caller);
+                    }
+                } else {
+                    let error = String::from_utf8_lossy(&policy.stderr);
+                    assert!(
+                        !policy.status.success() && error.contains("is not within the bounds"),
+                        "{event} {mode}: {error}"
+                    );
+                }
+            }
+
+            let cases: &[(_, _, _)] = if event == "issue_comment" {
+                &[
+                    ("write", "/review", None),
+                    ("read", "/review", Some("has the role \"read\"")),
+                    (
+                        "write",
+                        "/review-other",
+                        Some("is not one of the bounds' commands"),
+                    ),
+                ]
+            } else {
+                &[("read", "", None)]
+            };
+            for &(role, body, refusal) in cases {
+                write_json(
+                    "permission.json",
+                    json!({"permission": role, "user": actor}),
                 );
+                let payload = if event == "issue_comment" {
+                    json!({"action": "created", "repository": repo, "issue": {"number": 7, "pull_request": {}},
+                        "sender": actor, "comment": {"id": 42, "body": body, "user": actor}})
+                } else {
+                    json!({"action": "opened", "repository": repo, "sender": actor, "pull_request": pull})
+                };
+                write_json("event.json", payload);
+                let mut args = vec![
+                    "event",
+                    "--event-name",
+                    event,
+                    "--event",
+                    "event.json",
+                    "--actor",
+                    "alice",
+                    "--repository",
+                    caller,
+                    "--actor-permission",
+                    "permission.json",
+                    "--composed-review-task",
+                    "task.md",
+                    "--out",
+                    "decision",
+                ];
+                args.extend(&allow);
+                if event == "issue_comment" {
+                    args.extend(["--pull-request", "pull.json"]);
+                }
+                let decision = cli(&args);
+                let error = String::from_utf8_lossy(&decision.stderr);
+                assert_eq!(
+                    decision.status.code(),
+                    Some(i32::from(refusal.is_some())),
+                    "{event} {mode} {role} {body}: {error}"
+                );
+                if let Some(reason) = refusal {
+                    assert!(
+                        error.contains(reason),
+                        "{event} {mode} {role} {body}: {error}"
+                    );
+                }
             }
         }
     }
+}
 
-    let write_json =
-        |name, value: Value| fs::write(dir.path().join(name), value.to_string()).unwrap();
-    write_json(
-        "pull.json",
-        json!({"number": 7, "state": "open", "base": {"ref": "main", "repo": {"full_name": caller}},
-        "head": {"sha": "a".repeat(40), "repo": {"id": 101, "full_name": "example/fork"}}}),
-    );
-    let bounds = root().join("workflow/review-command-defaults.toml");
-    for (role, body, refusal) in [
-        ("write", "/review", None),
-        ("read", "/review", Some("has the role \"read\"")),
-        (
-            "write",
-            "/review-other",
-            Some("is not one of the bounds' commands"),
-        ),
-    ] {
-        write_json(
-            "permission.json",
-            json!({"permission": role, "user": {"login": "alice"}}),
-        );
-        write_json(
-            "event.json",
-            json!({"action": "created", "repository": {"id": 100, "full_name": caller},
-            "issue": {"number": 7, "pull_request": {}},
-            "sender": {"login": "alice", "type": "User"},
-            "comment": {"id": 42, "body": body, "user": {"login": "alice", "type": "User"}}}),
-        );
-        let decision = cli(&[
-            "event",
-            "--allow",
-            bounds.to_str().unwrap(),
-            "--shared-bounds",
-            "--tighten-only",
-            "--event-name",
-            "issue_comment",
-            "--event",
-            "event.json",
-            "--actor",
-            "alice",
-            "--repository",
+fn check_tightened_review_output_cap(
+    cli: &impl Fn(&[&str]) -> std::process::Output,
+    dir: &std::path::Path,
+    caller: &str,
+) {
+    use serde_json::json;
+
+    let noop = json!({"type": "noop", "message": "No findings."});
+    let comment =
+        json!({"type": "add_comment", "repo": caller, "item_number": 7, "body": "One comment."});
+    for (items, within_cap) in [(vec![&comment], true), (vec![&comment, &noop], false)] {
+        let lines = items
+            .iter()
+            .map(|item| format!("{item}\n"))
+            .collect::<String>();
+        fs::write(dir.join("outputs/outputs.jsonl"), lines).unwrap();
+        let collected = cli(&[
+            "collect",
+            "--policy",
+            "policy.json",
+            "--outputs",
+            "outputs",
+            "--collected",
+            "collected.json",
+        ]);
+        assert!(collected.status.success(), "{collected:?}");
+        let checked = cli(&[
+            "check",
+            "--policy",
+            "policy.json",
+            "--outputs",
+            "outputs",
+            "--collected",
+            "collected.json",
+            "--report",
+            "checked.json",
+            "--comment-repo",
             caller,
-            "--actor-permission",
-            "permission.json",
-            "--pull-request",
-            "pull.json",
-            "--out",
-            "decision",
+            "--comment-target",
+            "7",
         ]);
         assert_eq!(
-            decision.status.code(),
-            Some(i32::from(refusal.is_some())),
-            "{role} {body}: {decision:?}"
+            checked.status.code(),
+            Some(i32::from(!within_cap)),
+            "{checked:?}"
         );
-        if let Some(reason) = refusal {
-            let error = String::from_utf8_lossy(&decision.stderr);
-            assert!(error.contains(reason), "{role} {body}: {error}");
-        }
     }
 }
 
