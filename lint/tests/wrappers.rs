@@ -1418,6 +1418,25 @@ fn dispatch_profiles_share_an_agent_without_an_identity_token() {
         agent["if"].as_str(),
         Some("${{ needs.policy.outputs.admitted == 'true' }}")
     );
+    assert_eq!(
+        agent["needs"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .map(Yaml::as_str)
+            .collect::<Vec<_>>(),
+        [Some("target"), Some("policy"), Some("register")]
+    );
+    let secrets = agent["secrets"].as_hash().expect("explicit agent secrets");
+    assert_eq!(secrets.len(), 2);
+    assert_eq!(
+        agent["secrets"]["INFERENCE_RUN_TOKEN"].as_str(),
+        Some("${{ needs.register.outputs.run-token }}")
+    );
+    assert_eq!(
+        agent["secrets"]["TAILNET_KEY"].as_str(),
+        Some("${{ needs.register.outputs.tailnet-key }}")
+    );
     for job in [agent, &shared[0]["jobs"]["agent"]] {
         let permissions = job["permissions"].as_hash().expect("explicit permissions");
         assert!(job["permissions"]["id-token"].is_badvalue());

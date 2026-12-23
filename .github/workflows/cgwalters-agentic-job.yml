@@ -89,7 +89,7 @@ on:
         type: string
         default: .github/agentic-job/dispatch.toml
       outputs:
-        description: "Analysis only: required comma-separated safe output types, or all for what allow grants"
+        description: "Analysis only: required comma-separated safe output types, or all for non-patch types allowed by the bounds; list create_pull_request explicitly to permit a patch"
         type: string
       max-outputs:
         description: "Analysis only: total safe output cap, or max for the bounds' ceiling (the default)"
@@ -221,7 +221,7 @@ on:
         required: false
     outputs:
       pull-request:
-        description: The pull request an implement run opened
+        description: The pull request an implement or opted-in analysis run opened
         value: ${{ jobs.apply.outputs.pull-request }}
       result-url:
         description: What the run posted or opened
@@ -266,6 +266,7 @@ jobs:
       agent-config-repo: ${{ steps.target.outputs.agent-config-repo }}
       agent-config-path: ${{ steps.target.outputs.agent-config-path }}
       base: ${{ steps.target.outputs.base }}
+      analysis-branch: ${{ steps.target.outputs.analysis-branch }}
       config: ${{ steps.target.outputs.config }}
       review-allow: ${{ steps.target.outputs.review-allow }}
       item-kind: ${{ steps.target.outputs.item-kind }}
@@ -621,7 +622,12 @@ jobs:
               await require('node:fs/promises').writeFile(require('node:path').join(process.env.RUNNER_TEMP, 'task.md'), task, 'utf8');
             };
             if (analysis) {
-              await writeTask(`Profile: analysis. Leave the tree clean and hand back only outputs allowed by the run's policy.\nOperator task:\n${process.env.TASK}`);
+              // Keep existing `all` callers from gaining patch publication when
+              // shared bounds also grant create_pull_request.
+              const branch = process.env.ANALYSIS_OUTPUTS.split(',').some(output => output.trim() === 'create_pull_request');
+              core.setOutput('analysis-branch', String(branch));
+              const instructions = branch ? 'Propose a patch only with create_pull_request, and' : 'Leave the tree clean and';
+              await writeTask(`Profile: analysis. ${instructions} hand back only outputs allowed by the run's policy.\nOperator task:\n${process.env.TASK}`);
               return;
             }
             const [owner, name] = itemRepo.split('/');
@@ -713,7 +719,7 @@ jobs:
       # The distinct analysis suffix prevents overwriting another profile's dispatch task.
       task-artifact: ${{ inputs.kind != 'review' && (inputs.kind == 'analysis' && format('{0}analysis-task', inputs.artifact-prefix || 'dispatch-analysis-') || format('dispatch-{0}-task', inputs.kind)) || '' }}
       base: ${{ needs.target.outputs.base }}
-      kind: ${{ (inputs.kind == 'implement' || inputs.kind == 'fix') && 'branch' || 'analysis' }}
+      kind: ${{ (inputs.kind == 'implement' || inputs.kind == 'fix' || (inputs.kind == 'analysis' && needs.target.outputs.analysis-branch == 'true')) && 'branch' || 'analysis' }}
       # Keep PR triage advisory at check, not behind a live-read preflight:
       # GitHub cannot close only at an expected head/base, and apply's retry
       # path can also close by number. Do not file a replacement without the
@@ -760,7 +766,7 @@ jobs:
       # Policy records this as run's watched item when the caller's config
       # opts into steering. comment-target alone does not select a watcher.
       # For implement, apply also links a new PR to this issue (Closes, or
-      # Refs for partial work); other profiles do not open a new PR.
+      # Refs for partial work). An analysis PR has no source item.
       issue: ${{ inputs.item }}
       apply-environment: ${{ inputs.kind != 'review' && !inputs.research-artifact-only && (inputs.apply-environment || vars.APPLY_ENVIRONMENT) || '' }}
       budget: ${{ inputs.kind == 'review' && '500' || inputs.budget }}

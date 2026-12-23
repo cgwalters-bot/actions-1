@@ -190,6 +190,24 @@ test('scheduled analysis writes the caller task without looking up an item', asy
   await assert.rejects(target(env, { ...scheduled, ref: 'refs/heads/other' }), /on the default branch/);
 });
 
+test('analysis selects branch policy only for an explicit create_pull_request output', async () => {
+  const env = { PROFILE: 'analysis', TARGET_ITEM: '' };
+  const scheduled = { eventName: 'schedule', allowItemRead: false };
+  for (const [ANALYSIS_OUTPUTS, branch] of [
+    ['create_pull_request', true], ['noop, create_pull_request ,missing_data', true],
+    ['all', false], ['noop', false], ['create_pull_request_review_comment', false],
+  ]) {
+    const outputs = await target({ ...env, ANALYSIS_OUTPUTS }, scheduled);
+    assert.equal(outputs['analysis-branch'], String(branch), ANALYSIS_OUTPUTS);
+    assert.match(outputs.task, branch ? /Propose a patch only with create_pull_request/ : /Leave the tree clean/);
+  }
+  const optedIn = { ...env, ANALYSIS_OUTPUTS: 'create_pull_request' };
+  await assert.rejects(target(optedIn, { ...scheduled, ref: 'refs/heads/topic' }), /on the default branch/);
+  await assert.rejects(target(optedIn, { ...scheduled, eventName: 'pull_request_target' }), /requires schedule or workflow_dispatch/);
+  assert.equal((await target({ PROFILE: 'research', ANALYSIS_OUTPUTS: 'create_pull_request' }))['analysis-branch'], undefined);
+  assert.ok(job('target').includes('analysis-branch: ${{ steps.target.outputs.analysis-branch }}'));
+});
+
 test('task artifact retains the 64 KiB UTF-8 bound', async () => {
   const baseline = await target({ TASK: '' });
   const remaining = 65536 - Buffer.byteLength(baseline.task, 'utf8');
