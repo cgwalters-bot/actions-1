@@ -81,6 +81,11 @@ start from a lower PR's branch in the target repository. The caller's `bases`
 bounds must admit that branch; the wrapper does not broaden them. Leave
 `base` empty to use `main`. Other kinds refuse a nonempty `base` input.
 
+- `timeout`: optional agent runtime limit in minutes, as a positive integer,
+  for any `kind`. Omit it or pass an empty string to keep agentic-job's
+  automatic timeout (half the agent job's limit, currently 180 minutes).
+  This does not change the job's own limit.
+
 Before adopting v0.6.5, callers must migrate every bounds file (`allow`,
 `fix-allow` and both review bounds): move `[outputs]`, `[trigger]`,
 `[memory]` and `[secondary_pull_request]`, when present, under `[github]`
@@ -238,9 +243,6 @@ requests at most 1000), the dispatch agent timeout and the broker's aggregate
 limits. A session needs no other
 caller setting than adding `session` to its `kind` choices; the `session`
 boolean, above, also makes it listen.
-
-Dispatch leaves the agent timeout to agentic-job#5174: half the agent job's
-limit (currently 180 minutes out of 360). The job's own limit is unchanged.
 
 Ordinary triage requires an issue and hands back only those four outputs.
 `triage-outputs-from-allow: true` (off by default, and triage only) lets

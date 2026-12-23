@@ -301,7 +301,11 @@ fn dispatch_derives_agent_timeout_from_job_limit() {
         .unwrap()
         .remove(0);
     let policy = &workflow["jobs"]["policy"]["with"];
-    assert!(policy["timeout"].is_badvalue(), "use the policy default");
+    assert_eq!(
+        policy["timeout"].as_str(),
+        Some("${{ inputs.timeout || 'auto' }}"),
+    );
+    assert_eq!(workflow["jobs"]["policy"]["needs"].as_str(), Some("target"));
 
     let agent = YamlLoader::load_from_str(&read(AGENT)).unwrap().remove(0);
     let timeout = agent["jobs"]["agent"]["timeout-minutes"].as_str().unwrap();

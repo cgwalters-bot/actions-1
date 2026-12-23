@@ -422,6 +422,28 @@ test('max-requests outside 1 to 1000 fails the run', async () => {
   }
 });
 
+test('target accepts an empty or positive integer timeout for every kind', async () => {
+  assert.match(workflow, /\n {6}timeout:\n {8}description: [^\n]*\n {8}type: string\n {8}default: ""\n/);
+  assert.ok(job('target').includes('AGENT_TIMEOUT: ${{ inputs.timeout }}'));
+  for (const run of [
+    ...['implement', 'triage', 'research', 'session', 'fix'].map(PROFILE =>
+      env => target({ PROFILE, ...env }, { pull: PROFILE === 'fix' })),
+    env => target({ PROFILE: 'analysis', TARGET_ITEM: '', ANALYSIS_OUTPUTS: 'noop', ...env }, { eventName: 'schedule' }),
+    review,
+  ]) {
+    await run({ AGENT_TIMEOUT: '' });
+    await run({ AGENT_TIMEOUT: '45' });
+  }
+  await target({ AGENT_TIMEOUT: '1001' });
+});
+
+test('timeout rejects noncanonical positive integers before policy', async () => {
+  for (const AGENT_TIMEOUT of ['0', '-1', '01', '1.5', '4e2', ' 45', '45 ', '45\n', 'auto']) {
+    await assert.rejects(target({ AGENT_TIMEOUT }), /timeout must be a positive integer/, JSON.stringify(AGENT_TIMEOUT));
+  }
+  await assert.rejects(review({ AGENT_TIMEOUT: '0' }, { allowPolicyRead: false }), /timeout must be a positive integer/);
+});
+
 // The text of one job, from its key to the next job's.
 function job(name) {
   return `\n${workflow.split(`\n  ${name}:\n`)[1].split(/\n {2}[a-z-]+:\n/)[0]}`;
