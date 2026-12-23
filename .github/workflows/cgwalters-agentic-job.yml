@@ -161,6 +161,10 @@ on:
         description: "The most inference requests the run may make, 1 to 1000"
         type: string
         default: "400"
+      timeout:
+        description: "Agent runtime limit in minutes, as a positive integer; empty uses agentic-job's automatic timeout"
+        type: string
+        default: ""
       # A listening run (agentic-job's specs/session.md), off by default and
       # never for review or artifact-only research. Separate from `kind:
       # session`, the repository-triage profile. Who may attach is the
@@ -311,6 +315,7 @@ jobs:
           TASK: ${{ inputs.task }}
           SKILLS: ${{ inputs.skills }}
           MAX_REQUESTS: ${{ inputs.max-requests }}
+          AGENT_TIMEOUT: ${{ inputs.timeout }}
           SESSION: ${{ inputs.session }}
           IDLE_MINUTES: ${{ inputs.idle-minutes }}
           # The deployment's defaults: the one place they are written, but
@@ -359,6 +364,10 @@ jobs:
             // policy's `analysis` kind with triage's outputs, bounds and caps.
             if (!['implement', 'triage', 'research', 'session', 'review', 'fix', 'analysis'].includes(profile)) {
               throw new Error('Unknown dispatch profile');
+            }
+            const timeout = process.env.AGENT_TIMEOUT ?? '';
+            if (timeout !== '' && !/^[1-9][0-9]*$/.test(timeout)) {
+              throw new Error('timeout must be a positive integer in minutes');
             }
             const analysis = profile === 'analysis';
             const item = process.env.TARGET_ITEM;
@@ -727,6 +736,9 @@ jobs:
       # Counted by the proxy for every real agent; vibe requires it, having
       # no price for a model to hold a budget against. Checked in the target job.
       max-requests: ${{ needs.target.outputs.max-requests }}
+      # Target validates the input. Pass it directly so output masking cannot
+      # turn an explicit limit into the longer automatic timeout.
+      timeout: ${{ inputs.timeout || 'auto' }}
       review: ${{ inputs.kind == 'review' }}
       review-item: ${{ inputs.kind == 'review' && inputs.item || '' }}
       review-head: ${{ inputs.kind == 'review' && inputs.head || '' }}
