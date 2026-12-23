@@ -8,7 +8,7 @@ use std::process::Command;
 use yaml_rust2::{Yaml, YamlLoader};
 
 // The review, dispatch and smoke workflows use one release.
-const PIN: &str = "362bf69f99c64ee7c3063d214d5c0ecbed3218a7 # v0.6.29";
+const PIN: &str = "4c8a7f3104f1e90be1f889aab8466ef2b3262644 # v0.6.30";
 const REVIEW: &str = ".github/workflows/cgwalters-review.yml";
 const DISPATCH: &str = ".github/workflows/cgwalters-agentic-job.yml";
 // Both wrappers' agent job, called by local path.
