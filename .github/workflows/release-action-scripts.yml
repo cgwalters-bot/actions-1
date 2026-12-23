@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cgwalters-forge/actions/secure-host@456a5f663b73ac367c331aaf8ed2c888e481a98c # from main
+      - uses: cgwalters-forge/actions/secure-host@e451e7ba55d4799278c2e537ad4cd5ad594e1851 # main on 2026-12-23
       # Also keeps the version to a shape safe to use in the steps below.
       - name: The version is the crate's and its tag is free
         env:
