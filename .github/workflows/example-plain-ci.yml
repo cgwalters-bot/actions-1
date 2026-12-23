@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       # Stop build steps sending HTTP writes to arbitrary destinations;
       # reads and runner endpoints remain open. Egress is off by default.
-      - uses: cgwalters-forge/actions/secure-host@466a490e983ff07e6fb076fa4bd8b4d5f918fcd6 # main on 2026-11-04
+      - uses: cgwalters-forge/actions/secure-host@e451e7ba55d4799278c2e537ad4cd5ad594e1851 # main on 2026-12-23
         with:
           egress: write-policy
       # The runner's user from here on: no root and no metadata service.
