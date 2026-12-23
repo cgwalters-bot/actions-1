@@ -377,6 +377,23 @@ fn analysis_passes_caller_settings_to_the_shared_policy() {
         resolve("task-artifact", &context).as_str(),
         Some("report-analysis-task")
     );
+
+    context.insert("inputs.outputs", yaml("all"));
+    context.insert("needs.target.outputs.analysis-branch", yaml("'false'"));
+    assert_eq!(resolve("kind", &context).as_str(), Some("analysis"));
+    assert_eq!(resolve("outputs", &context).as_str(), Some("all"));
+
+    context.insert("inputs.outputs", yaml("create_pull_request,noop"));
+    context.insert("needs.target.outputs.analysis-branch", yaml("'true'"));
+    for (key, expected) in [
+        ("kind", "branch"),
+        ("outputs", "create_pull_request,noop"),
+        ("allow", ".github/agentic-job/report.toml"),
+        ("max-outputs", "2"),
+        ("issue", ""),
+    ] {
+        assert_eq!(resolve(key, &context).as_str(), Some(expected), "{key}");
+    }
 }
 
 // Of the item-based kinds, only triage can opt in to `all`:

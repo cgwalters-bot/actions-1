@@ -326,8 +326,10 @@ The target repository's checkout starts at `main`; analysis does not accept `bas
 
 - `allow`: path to the caller's bounds file in the calling repository.
 - `outputs`: required comma-separated safe output types, or `all` for the
-  types the bounds allow. `max-outputs` sets the total cap; omit it or pass
-  `max` to use the bounds' own ceiling.
+  non-patch types the bounds allow. To propose a draft pull request, list
+  `create_pull_request` explicitly and grant it in the caller's bounds.
+  `max-outputs` sets the total cap; omit it or pass `max` to use the bounds'
+  own ceiling.
 - `comment-target`: a fixed issue or PR number, or `*` (the default) to
   let each `add_comment` name its target within the caller's bounds.
 - `notify`: `none` (the default) disables lifecycle notifications. Use
@@ -338,10 +340,13 @@ The target repository's checkout starts at `main`; analysis does not accept `bas
   distinct from every other call in the same workflow run.
 
 These output and notification overrides do not change the other kinds.
-Analysis uses the same register and agent jobs: the agent has no `id-token`.
-The pinned policy and check workflows enforce the caller's bounds before
-apply can use the caller's credential. Analysis does not propose a patch.
-Set `apply-environment` (or `APPLY_ENVIRONMENT`) as for the other applying kinds.
+Analysis uses the same register, agent, check and apply jobs: the agent has
+no `id-token` or write token. An explicit `create_pull_request` selects the
+pinned policy's branch mode without adding a source item. Otherwise, analysis
+cannot propose a patch. The pinned policy and check workflows enforce the
+caller's bounds before apply can use the caller's credential. Set
+`apply-environment` (or `APPLY_ENVIRONMENT`) as for the other applying kinds and
+pass `SAFE_OUTPUTS_PAT` to open a pull request.
 
 ### Artifact-only research (dormant)
 
