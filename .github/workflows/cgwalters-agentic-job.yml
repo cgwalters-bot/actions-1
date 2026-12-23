@@ -119,7 +119,7 @@ on:
         type: string
         default: ""
       skills:
-        description: "For implement or fix with claude or opencode: install agentic-job's skills and the configuration repository's (agentic-job's docs/skills.md); implement follows its implement skill"
+        description: "For implement, fix or analysis with an explicit create_pull_request output, using claude or opencode: install agentic-job's skills and the configuration repository's (agentic-job's docs/skills.md); implement follows its implement skill"
         type: boolean
         default: false
       apply-environment:
@@ -612,6 +612,14 @@ jobs:
             // now, not run opencode with no configuration. Claude takes the
             // same repository's CLAUDE.md and, with skills, its skills/.
             const configured = ['opencode', 'claude'].includes(agent);
+            // Keep existing `all` callers from gaining patch publication when
+            // shared bounds also grant create_pull_request.
+            const analysisBranch = analysis && process.env.ANALYSIS_OUTPUTS.split(',').some(output => output.trim() === 'create_pull_request');
+            // Only runs that can write a patch opt in to skills. The task
+            // names the implement procedure for implement runs; fix and
+            // branch analysis can use the skills their tasks call for.
+            const skills = process.env.SKILLS === 'true' && configured && (['implement', 'fix'].includes(profile) || analysisBranch);
+            core.setOutput('skills', String(skills));
             if (configured && !process.env.AGENT_CONFIG_REPO) throw new Error('No agent configuration repository: deployment.json gave none');
             core.setOutput('agent-config-repo', configured ? process.env.AGENT_CONFIG_REPO : '');
             core.setOutput('agent-config-path', configured ? process.env.AGENT_CONFIG_PATH : '');
@@ -622,11 +630,8 @@ jobs:
               await require('node:fs/promises').writeFile(require('node:path').join(process.env.RUNNER_TEMP, 'task.md'), task, 'utf8');
             };
             if (analysis) {
-              // Keep existing `all` callers from gaining patch publication when
-              // shared bounds also grant create_pull_request.
-              const branch = process.env.ANALYSIS_OUTPUTS.split(',').some(output => output.trim() === 'create_pull_request');
-              core.setOutput('analysis-branch', String(branch));
-              const instructions = branch ? 'Propose a patch only with create_pull_request, and' : 'Leave the tree clean and';
+              core.setOutput('analysis-branch', String(analysisBranch));
+              const instructions = analysisBranch ? 'Propose a patch only with create_pull_request, and' : 'Leave the tree clean and';
               await writeTask(`Profile: analysis. ${instructions} hand back only outputs allowed by the run's policy.\nOperator task:\n${process.env.TASK}`);
               return;
             }
@@ -662,13 +667,6 @@ jobs:
               throw new Error('fix requires a pull request');
             }
             core.setOutput('item-kind', data.pull_request ? 'pull-request' : 'issue');
-            // As agentic-job's dispatch: the implement procedure is a skill
-            // the run installs, so the task only names it. Fix has no
-            // procedure of its own but writes commits too, so it gets the
-            // configuration repository's skills (commit-messages). agentic-job
-            // refuses skills for vibe and fake.
-            const skills = process.env.SKILLS === 'true' && ['implement', 'fix'].includes(profile) && ['claude', 'opencode'].includes(agent);
-            core.setOutput('skills', String(skills));
             const fixCommentBanner = fixComment ? 'Fix run report:' : '';
             if (fixCommentBanner) core.setOutput('fix-comment-banner', fixCommentBanner);
             const instructions = profile === 'review'

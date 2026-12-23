@@ -197,11 +197,15 @@ test('analysis selects branch policy only for an explicit create_pull_request ou
     ['create_pull_request', true], ['noop, create_pull_request ,missing_data', true],
     ['all', false], ['noop', false], ['create_pull_request_review_comment', false],
   ]) {
-    const outputs = await target({ ...env, ANALYSIS_OUTPUTS }, scheduled);
+    const outputs = await target({ ...env, ANALYSIS_OUTPUTS, SKILLS: 'true' }, scheduled);
     assert.equal(outputs['analysis-branch'], String(branch), ANALYSIS_OUTPUTS);
+    assert.equal(outputs.skills, String(branch), ANALYSIS_OUTPUTS);
     assert.match(outputs.task, branch ? /Propose a patch only with create_pull_request/ : /Leave the tree clean/);
   }
   const optedIn = { ...env, ANALYSIS_OUTPUTS: 'create_pull_request' };
+  assert.equal((await target(optedIn, scheduled)).skills, 'false');
+  assert.equal((await target({ ...optedIn, SKILLS: 'true', AGENT: 'claude' }, scheduled)).skills, 'true');
+  assert.equal((await target({ ...optedIn, SKILLS: 'true', AGENT: 'vibe', AGENT_MODEL: 'devstral-small-latest' }, scheduled)).skills, 'false');
   await assert.rejects(target(optedIn, { ...scheduled, ref: 'refs/heads/topic' }), /on the default branch/);
   await assert.rejects(target(optedIn, { ...scheduled, eventName: 'pull_request_target' }), /requires schedule or workflow_dispatch/);
   assert.equal((await target({ PROFILE: 'research', ANALYSIS_OUTPUTS: 'create_pull_request' }))['analysis-branch'], undefined);
@@ -402,7 +406,7 @@ test('hand-back releases original identity only after complete successful checke
   }
 });
 
-test('skills turn on only for implement or fix with claude or opencode', async () => {
+test('item-based runs install skills only for implement or fix with claude or opencode', async () => {
   for (const agent of ['claude', 'opencode']) {
     const outputs = await target({ SKILLS: 'true', AGENT: agent });
     assert.equal(outputs.skills, 'true');

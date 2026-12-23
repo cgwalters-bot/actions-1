@@ -330,6 +330,11 @@ The target repository's checkout starts at `main`; analysis does not accept `bas
   `create_pull_request` explicitly and grant it in the caller's bounds.
   `max-outputs` sets the total cap; omit it or pass `max` to use the bounds'
   own ceiling.
+- `skills`: defaults to `false`. For analysis, the wrapper honors this input
+  only with `claude` or `opencode` and when `outputs` explicitly lists
+  `create_pull_request`; `all` does not count. Set it to `true` to request
+  agentic-job's and the configuration repository's skills through the wrapper.
+  This gate does not override the caller's skill settings in TOML.
 - `comment-target`: a fixed issue or PR number, or `*` (the default) to
   let each `add_comment` name its target within the caller's bounds.
 - `notify`: `none` (the default) disables lifecycle notifications. Use
